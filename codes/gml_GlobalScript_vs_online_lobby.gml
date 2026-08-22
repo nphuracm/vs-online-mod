@@ -115,23 +115,31 @@ function vs_lobby_bind_queue_song_id(_s)
     return false;
 }
 
-// Custom AddSong/ShadowSong append chart_id after vanilla u16/s8 fields.
+// Custom queue packets append chart_id after vanilla u16/s8 fields.
 // Never stomp a valid songId when chart lookup fails (empty wire chart_id → -1).
+function vs_lobby_queue_apply_chart_id(_obj, _cid)
+{
+    if (_obj == undefined) return;
+    if (_cid != undefined && string(_cid) != "")
+    {
+        _obj.chart_id = string(_cid);
+        var sid = vs_online_song_id_from_chart(_obj.chart_id);
+        if (sid >= 0) _obj.songId = sid;
+    }
+    vs_lobby_bind_queue_song_id(_obj);
+}
+
 function vs_lobby_queue_read_chart_ext(_obj, _buf)
 {
     if (!vs_online_is_custom()) return;
     try
     {
-        var cid = buffer_read(_buf, buffer_string);
-        if (cid != undefined && string(cid) != "")
-        {
-            _obj.chart_id = string(cid);
-            var sid = vs_online_song_id_from_chart(_obj.chart_id);
-            if (sid >= 0) _obj.songId = sid;
-        }
+        vs_lobby_queue_apply_chart_id(_obj, buffer_read(_buf, buffer_string));
     }
-    catch (ex) {}
-    vs_lobby_bind_queue_song_id(_obj);
+    catch (ex)
+    {
+        vs_lobby_bind_queue_song_id(_obj);
+    }
 }
 
 function vs_lobby_queue_display_song(_entry)
