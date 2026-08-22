@@ -847,15 +847,24 @@ function vs_lobby_suggest_item_name(_s)
 function vs_lobby_suggest_push(_s, _from)
 {
     if (_s == undefined) return;
-    var cid = vs_online_queue_chart_id(_s);
-    if (cid == "")
+    if (variable_struct_exists(_s, "songId") && is_real(_s.songId) && _s.songId < 0)
     {
         vs_lobby_suggest_clear();
         vs_lobby_log("suggest clear from=" + string(_from));
         return;
     }
-    vs_chartmeta_want(cid);
-    var sid = vs_online_song_id_from_chart(cid);
+    var sid = variable_struct_exists(_s, "songId") ? _s.songId : -1;
+    var cid = vs_online_queue_chart_id(_s);
+    if (cid == "" && sid >= 0)
+        cid = vs_online_chart_id_of_song(sid);
+    if (cid == "" && sid < 0)
+    {
+        vs_lobby_suggest_clear();
+        vs_lobby_log("suggest clear from=" + string(_from));
+        return;
+    }
+    if (cid != "") vs_chartmeta_want(cid);
+    if (sid < 0) sid = vs_online_song_id_from_chart(cid);
     if (!instance_exists(o_st_handle)) return;
     o_st_handle.suggestQueue =
     [{
