@@ -1155,6 +1155,18 @@
     },
     {
         "Entry": "gml_Object_obj_multiplayer_lobby_Draw_64",
+        "Find": "        var grad1, grad2;\n        switch (nextSong.difficulty)\n        {\n            case 0:\n                grad1 = 2227968;\n                grad2 = 16776960;\n                break;\n            case 1:\n                grad1 = 16776960;\n                grad2 = 16721408;\n                break;\n            case 2:\n                grad1 = 27391;\n                grad2 = 255;\n                break;\n            case 3:\n                if (struct_exists(song, \"enc_data\") && struct_get_fallback(song.enc_data, \"hide_backstage\", false) == false)\n                {\n                    grad1 = 8355839;\n                    grad2 = 7209215;\n                }\n                else\n                {\n                    grad1 = 16711858;\n                    grad2 = 16721408;\n                }\n                break;\n        }\n        draw_text_ext_color(250, 51, @@string@@(\"{0}\", song_get_info(song, \"name\", nextSong.difficulty)), 9, 125, grad1, grad1, grad2, grad2, draw_get_alpha());",
+        "Value": "        var nextDiff = vs_lobby_diff_num(struct_get_fallback(nextSong, \"difficulty\", 0));\n        var nextGrads = vs_lobby_song_title_grads(nextDiff, song);\n        draw_text_ext_color(250, 51, @@string@@(\"{0}\", song_get_info(song, \"name\", nextDiff)), 9, 125, nextGrads[0], nextGrads[0], nextGrads[1], nextGrads[1], draw_get_alpha());",
+        "Type": 0
+    },
+    {
+        "Entry": "gml_Object_obj_multiplayer_lobby_Draw_64",
+        "Find": "        var grad1, grad2;\n        switch (lastSong.difficulty)\n        {\n            case 0:\n                grad1 = 2227968;\n                grad2 = 16776960;\n                break;\n            case 1:\n                grad1 = 16776960;\n                grad2 = 16721408;\n                break;\n            case 2:\n                grad1 = 27391;\n                grad2 = 255;\n                break;\n            case 3:\n                if (struct_exists(song, \"enc_data\") && struct_get_fallback(song.enc_data, \"hide_backstage\", false) == false)\n                {\n                    grad1 = 8355839;\n                    grad2 = 7209215;\n                }\n                else\n                {\n                    grad1 = 16711858;\n                    grad2 = 16721408;\n                }\n                break;\n        }\n        draw_text_ext_color(250, 15, @@string@@(\"{0}\", song_get_info(song, \"name\", lastSong.difficulty)), 9, 125, grad1, grad1, grad2, grad2, draw_get_alpha());",
+        "Value": "        var lastDiff = vs_lobby_diff_num(struct_get_fallback(lastSong, \"difficulty\", 0));\n        var lastGrads = vs_lobby_song_title_grads(lastDiff, song);\n        draw_text_ext_color(250, 15, @@string@@(\"{0}\", song_get_info(song, \"name\", lastDiff)), 9, 125, lastGrads[0], lastGrads[0], lastGrads[1], lastGrads[1], draw_get_alpha());",
+        "Type": 0
+    },
+    {
+        "Entry": "gml_Object_obj_multiplayer_lobby_Draw_64",
         "Find": "draw_set_font(fnt_phosphor)",
         "Value": "draw_set_font(global.default_font)",
         "Type": 0

@@ -586,6 +586,47 @@ function vs_lobby_diff_num(_d)
     return 0;
 }
 
+// Lobby Next/Previous song title gradient; always returns two colours (invalid diff → white).
+function vs_lobby_song_title_grads(_diff, _song)
+{
+    var grad1 = 16777215;
+    var grad2 = 16777215;
+    var d = vs_lobby_diff_num(_diff);
+    switch (d)
+    {
+        case 0:
+            grad1 = 2227968;
+            grad2 = 16776960;
+            break;
+        case 1:
+            grad1 = 16776960;
+            grad2 = 16721408;
+            break;
+        case 2:
+            grad1 = 27391;
+            grad2 = 255;
+            break;
+        case 3:
+            if (_song != undefined && struct_exists(_song, "enc_data")
+                && struct_get_fallback(_song.enc_data, "hide_backstage", false) == false)
+            {
+                grad1 = 8355839;
+                grad2 = 7209215;
+            }
+            else
+            {
+                grad1 = 16711858;
+                grad2 = 16721408;
+            }
+            break;
+        case 4:
+            grad1 = 12459263;
+            grad2 = 289023;
+            break;
+    }
+    return [grad1, grad2];
+}
+
 function vs_lobby_song_has_diff(_song, _d)
 {
     return vs_online_song_has_diff(_song, _d);
