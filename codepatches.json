@@ -36,8 +36,8 @@
     },
     {
         "Entry": "gml_GlobalScript_receive_packet",
-        "Find": "if (packet.ownerOnly && arg1 != steam_lobby_get_owner_id())\n                exit;",
-        "Value": "if (packet.ownerOnly && arg1 != vs_lobby_owner_id())\n            {\n                buffer_delete(arg0);\n                return undefined;\n            }",
+        "Find": "            if (packet.ownerOnly && arg1 != steam_lobby_get_owner_id())\n            {\n                exit;\n            }",
+        "Value": "            if (packet.ownerOnly && arg1 != vs_lobby_owner_id())\n            {\n                buffer_delete(arg0);\n                return undefined;\n            }",
         "Type": 0
     },
     {

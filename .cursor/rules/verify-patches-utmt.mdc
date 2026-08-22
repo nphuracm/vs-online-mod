@@ -1,0 +1,26 @@
+---
+description: Verify vs-online-mod codepatches landed in data.win via utmt-mcp
+alwaysApply: true
+---
+
+# Verify patches with utmt-mcp
+
+After changing `codepatches.json` / external GML and running modloader, confirm patches are in the **game** `data.win` (not just the mod source).
+
+## Setup
+
+- MCP server: `utmt` in user `~/.cursor/mcp.json`
+- `UTMT_CLI_PATH`: `D:/Projects/vsml/_tools/UndertaleModCli/UndertaleModCli.exe`
+- Target file: `D:/SteamLibrary/steamapps/common/vividstasis/data.win`
+
+## Workflow
+
+1. Run modloader from `modloader/`; confirm newest `app-logs/vsml-*.log` has no compile/patch errors.
+2. Use **utmt-mcp** (`utmt-decompile-code` or `utmt-get-object-code`) on the entries you changed, e.g.:
+   - `gml_GlobalScript_receive_packet` — ownerOnly must use `vs_lobby_owner_id()`, not `steam_lobby_get_owner_id()`
+   - `gml_GlobalScript_AddSongPacket` — `vs_lobby_queue_read_chart_ext`, receive log/bind
+   - `gml_GlobalScript_vs_online_lobby` — `vs_lobby_queue_apply_chart_id` / `vs_lobby_queue_display_song`
+   - `gml_Object_obj_multiplayer_lobby_Draw_64` — `vs_lobby_queue_display_song(nextSong)`
+3. If source patch exists but decompiled `data.win` still shows vanilla text, the **Find** string in `codepatches.json` no longer matches (often whitespace/braces). Fix Find, re-run modloader, re-check.
+
+Do not assume modloader success means every Type-0 Find matched — always spot-check critical paths in `data.win`.
