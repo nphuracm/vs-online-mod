@@ -457,8 +457,29 @@ function vs_online_apply_custom_off()
     if (variable_global_exists("highscore_file"))
         global.highscore_file = vs_online_highscore_base(global.highscore_file);
     try { load_highscores(); } catch (_e1) { }
-    // Restore the last Steam-side rating display from the profile file.
+    // Restore Steam rating; fall back to local table if cache empty.
     vs_online_rating_cache_apply_steam();
+    if (!variable_global_exists("rscore") || !vs_online_rscore_ok(global.rscore) || global.rscore <= 0)
+    {
+        try
+        {
+            global.rscore = get_current_ratingscore();
+            vs_online_rscore_after_local();
+            if (vs_online_rscore_ok(global.rscore))
+                vs_online_rating_cache_write_key("steam", global.rscore);
+        }
+        catch (_e2) {}
+    }
+    vs_online_rating_sync_class();
+    if (instance_exists(obj_ratingWindow))
+    {
+        var win = instance_find(obj_ratingWindow, 0);
+        if (win != noone)
+        {
+            win.lbIdTop100 = steam_download_scores("rating", 0, 100);
+            win.lbIdFriends = steam_download_friends_scores("rating");
+        }
+    }
 }
 
 function vs_online_opt_read_clamped(_file, _sec, _key, _def, _max, _varname)

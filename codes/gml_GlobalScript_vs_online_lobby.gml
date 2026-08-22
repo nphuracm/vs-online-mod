@@ -129,6 +129,77 @@ function vs_lobby_queue_apply_chart_id(_obj, _cid)
     vs_lobby_bind_queue_song_id(_obj);
 }
 
+function vs_lobby_spi_finish_read(_obj, _buf)
+{
+    if (_obj == undefined) return;
+    _obj.has_bwp = false;
+    _obj.play_diff = -1;
+    _obj.autoplay = 0;
+    _obj.need_dl = 0;
+    if (buffer_tell(_buf) >= buffer_get_size(_buf)) return;
+    try { _obj.has_bwp = buffer_read(_buf, buffer_bool); } catch (_e) {}
+    try { _obj.play_diff = buffer_read(_buf, buffer_s8); } catch (_e) {}
+    try { _obj.autoplay = buffer_read(_buf, buffer_u8); } catch (_e) {}
+    try { _obj.need_dl = buffer_read(_buf, buffer_u8); } catch (_e) {}
+}
+
+// Worldcross StartGame: resolve queue entry, pass song struct into start_song,
+// only consume queue / set previousSong when gameplay actually launches.
+function vs_lobby_start_queued_song(_song)
+{
+    if (_song == undefined) return false;
+    vs_lobby_bind_queue_song_id(_song);
+    var playSong = vs_lobby_queue_display_song(_song);
+    if (playSong == undefined || variable_struct_exists(playSong, "is_missing"))
+    {
+        vs_lobby_log("start_game skip missing songId=" + string(_song.songId)
+            + " chart=" + vs_online_queue_chart_id(_song));
+        if (instance_exists(obj_multiplayer_lobby))
+            obj_multiplayer_lobby.cancelCountdown();
+        send_packet(ReportScorePacket, { score_: 0, flag: 1 });
+        return false;
+    }
+  var diff = vs_online_is_custom() ? global.songselect_difficulty : _song.difficulty;
+    var sid = _song.songId;
+    if (variable_struct_exists(playSong, "song_id"))
+        sid = playSong.song_id;
+    if (vs_online_is_custom())
+        vs_lobby_log("start_game songId=" + string(sid) + " diff=" + string(diff)
+            + " chart=" + vs_online_queue_chart_id(_song));
+    global.started_song = false;
+    start_song(sid, diff,
+    {
+        clear_room: scene_multiplayer_lobby,
+        results_room: scene_multiplayer_waiting_room,
+        start_sound: vs_online_start_sound(),
+        song: playSong
+    });
+    if (!global.started_song)
+    {
+        vs_lobby_log("start_game failed songId=" + string(sid));
+        if (instance_exists(obj_multiplayer_lobby))
+            obj_multiplayer_lobby.cancelCountdown();
+        send_packet(ReportScorePacket, { score_: 0, flag: 1 });
+        return false;
+    }
+    if (is_array(o_st_handle.songQueue) && array_length(o_st_handle.songQueue) > 0
+        && o_st_handle.songQueue[0] == _song)
+        array_shift(o_st_handle.songQueue);
+    o_st_handle.previousSong = _song;
+    if (is_array(o_st_handle.lobbyMembers))
+    {
+        var i = 0;
+        repeat (array_length(o_st_handle.lobbyMembers))
+        {
+            var m = o_st_handle.lobbyMembers[i];
+            if (m != undefined && variable_struct_exists(m, "npc") && m.npc) { i++; continue; }
+            if (m != undefined) m.ready = 2;
+            i++;
+        }
+    }
+    return true;
+}
+
 function vs_lobby_queue_read_chart_ext(_obj, _buf)
 {
     if (!vs_online_is_custom()) return;

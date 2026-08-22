@@ -1005,15 +1005,27 @@
     },
     {
         "Entry": "gml_GlobalScript_StartGamePacket",
-        "Find": "results_room: scene_multiplayer_waiting_room",
-        "Value": "results_room: scene_multiplayer_waiting_room, start_sound: vs_online_start_sound()",
+        "Find": "            var song = array_shift(o_st_handle.songQueue);\n            o_st_handle.previousSong = song;",
+        "Value": "            var song = (is_array(o_st_handle.songQueue) && array_length(o_st_handle.songQueue) > 0) ? o_st_handle.songQueue[0] : undefined;",
         "Type": 0
     },
     {
         "Entry": "gml_GlobalScript_StartGamePacket",
-        "Find": "                start_song(song.songId, song.difficulty, ",
-        "Value": "                if (vs_online_is_custom()) vs_lobby_resolve_song_ref(song);\n                if (vs_online_is_custom() && vs_online_song_from_id(song.songId) == undefined) { vs_lobby_log(\"start_game skip missing songId=\" + string(song.songId)); send_packet(ReportScorePacket, { score_: 0, flag: 1 }); }\n                else start_song(song.songId, vs_online_is_custom() ? global.songselect_difficulty : song.difficulty, ",
-        "Type": 1
+        "Find": "                vs_member_set_score(members[i], 0);\n                members[i].ready = 2;",
+        "Value": "                vs_member_set_score(members[i], 0);",
+        "Type": 0
+    },
+    {
+        "Entry": "gml_GlobalScript_StartGamePacket",
+        "Find": "                ini_close();\n                start_song(song.songId, song.difficulty, \n                {\n                    clear_room: scene_multiplayer_lobby,\n                    results_room: scene_multiplayer_waiting_room\n                });",
+        "Value": "                ini_close();\n                vs_lobby_start_queued_song(song);",
+        "Type": 0
+    },
+    {
+        "Entry": "gml_GlobalScript_StartGamePacket",
+        "Find": "                ini_close();\n                start_song(song.songId, song.difficulty, \n                {\n                    clear_room: scene_multiplayer_lobby,\n                    results_room: scene_multiplayer_waiting_room,\n                    start_sound: vs_online_start_sound()\n                });",
+        "Value": "                ini_close();\n                vs_lobby_start_queued_song(song);",
+        "Type": 0
     },
     {
         "Entry": "gml_GlobalScript_SendPlayerInfoPacket",
@@ -1030,13 +1042,25 @@
     {
         "Entry": "gml_GlobalScript_SendPlayerInfoPacket",
         "Find": "        obj.class = buffer_read(arg0, buffer_u8);\n        buffer_delete(arg0);",
-        "Value": "        obj.class = buffer_read(arg0, buffer_u8);\n        try{obj.has_bwp = buffer_read(arg0, buffer_bool);}catch(e){obj.has_bwp = false;}try{obj.play_diff = buffer_read(arg0, buffer_s8);}catch(e){obj.play_diff = -1;}try{obj.autoplay = buffer_read(arg0, buffer_u8);}catch(e){obj.autoplay = 0;}try{obj.need_dl = buffer_read(arg0, buffer_u8);}catch(e){obj.need_dl = 0;}buffer_delete(arg0);",
+        "Value": "        obj.class = buffer_read(arg0, buffer_u8);\n        vs_lobby_spi_finish_read(obj, arg0);\n        buffer_delete(arg0);",
+        "Type": 1
+    },
+    {
+        "Entry": "gml_GlobalScript_SendPlayerInfoPacket",
+        "Find": "        obj.class = buffer_read(arg0, buffer_u8);\n        try{obj.has_bwp = buffer_read(arg0, buffer_bool);}catch(e){obj.has_bwp = false;}try{obj.play_diff = buffer_read(arg0, buffer_s8);}catch(e){obj.play_diff = -1;}try{obj.autoplay = buffer_read(arg0, buffer_u8);}catch(e){obj.autoplay = 0;}try{obj.need_dl = buffer_read(arg0, buffer_u8);}catch(e){obj.need_dl = 0;}buffer_delete(arg0);",
+        "Value": "        obj.class = buffer_read(arg0, buffer_u8);\n        vs_lobby_spi_finish_read(obj, arg0);\n        buffer_delete(arg0);",
         "Type": 1
     },
     {
         "Entry": "gml_GlobalScript_SendPlayerInfoPacket",
         "Find": "member.class = arg0.class;",
-        "Value": "member.class = arg0.class;member.has_bwp = arg0.has_bwp;member.play_diff = struct_get_fallback(arg0, \"play_diff\", -1);member.autoplay = struct_get_fallback(arg0, \"autoplay\", 0);member.need_dl = struct_get_fallback(arg0, \"need_dl\", 0); vs_lobby_dl_on_member_info();",
+        "Value": "member.class = arg0.class;member.has_bwp = struct_get_fallback(arg0, \"has_bwp\", false);member.play_diff = struct_get_fallback(arg0, \"play_diff\", -1);member.autoplay = struct_get_fallback(arg0, \"autoplay\", 0);member.need_dl = struct_get_fallback(arg0, \"need_dl\", 0); vs_lobby_dl_on_member_info();",
+        "Type": 0
+    },
+    {
+        "Entry": "gml_GlobalScript_SendPlayerInfoPacket",
+        "Find": "member.class = arg0.class;member.has_bwp = arg0.has_bwp;member.play_diff = struct_get_fallback(arg0, \"play_diff\", -1);member.autoplay = struct_get_fallback(arg0, \"autoplay\", 0);member.need_dl = struct_get_fallback(arg0, \"need_dl\", 0); vs_lobby_dl_on_member_info();",
+        "Value": "member.class = arg0.class;member.has_bwp = struct_get_fallback(arg0, \"has_bwp\", false);member.play_diff = struct_get_fallback(arg0, \"play_diff\", -1);member.autoplay = struct_get_fallback(arg0, \"autoplay\", 0);member.need_dl = struct_get_fallback(arg0, \"need_dl\", 0); vs_lobby_dl_on_member_info();",
         "Type": 0
     },
     {
