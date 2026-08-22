@@ -265,13 +265,13 @@
     {
         "Entry": "gml_Object_obj_multiplayer_lobby_Draw_64",
         "Find": "        var song = global.song_list[nextSong.songId];",
-        "Value": "        var song = undefined;\n        if (vs_online_is_custom())\n        {\n            song = vs_online_song_from_id(nextSong.songId);\n            if (song == undefined) song = vs_online_missing_song(vs_online_queue_chart_id(nextSong));\n        }\n        else song = global.song_list[nextSong.songId];",
+        "Value": "        var song = vs_lobby_queue_display_song(nextSong);",
         "Type": 1
     },
     {
         "Entry": "gml_Object_obj_multiplayer_lobby_Draw_64",
         "Find": "        var song = global.song_list[lastSong.songId];",
-        "Value": "        var song = undefined;\n        if (vs_online_is_custom())\n        {\n            song = vs_online_song_from_id(lastSong.songId);\n            if (song == undefined) song = vs_online_missing_song(vs_online_queue_chart_id(lastSong));\n        }\n        else song = global.song_list[lastSong.songId];",
+        "Value": "        var song = vs_lobby_queue_display_song(lastSong);",
         "Type": 1
     },
     {
@@ -947,7 +947,7 @@
     {
         "Entry": "gml_GlobalScript_AddSongPacket",
         "Find": "o_st_handle.songQueue = [arg0];",
-        "Value": "o_st_handle.songQueue = [arg0];global.songselect_difficulty = arg0.difficulty; if (vs_online_is_custom()) { vs_lobby_dl_on_queue(); send_packet(SendPlayerInfoPacket); vs_lobby_log(\"AddSong songId=\" + string(arg0.songId) + \" diff=\" + string(arg0.difficulty) + \" chart=\" + vs_online_queue_chart_id(arg0)); }",
+        "Value": "o_st_handle.songQueue = [arg0];global.songselect_difficulty = arg0.difficulty; if (vs_online_is_custom()) { vs_lobby_bind_queue_song_id(arg0); vs_lobby_dl_on_queue(); send_packet(SendPlayerInfoPacket); vs_lobby_log(\"AddSong songId=\" + string(arg0.songId) + \" diff=\" + string(arg0.difficulty) + \" chart=\" + vs_online_queue_chart_id(arg0)); }",
         "Type": 0
     },
     {
@@ -1480,7 +1480,7 @@
     {
         "Entry": "gml_GlobalScript_AddSongPacket",
         "Find": "buffer_delete(arg0);",
-        "Value": "if (vs_online_is_custom()) { try{obj.chart_id = buffer_read(arg0, buffer_string); obj.songId = vs_online_song_id_from_chart(obj.chart_id);}catch (ex){} }buffer_delete(arg0);",
+        "Value": "vs_lobby_queue_read_chart_ext(obj, arg0);buffer_delete(arg0);",
         "Type": 1
     },
     {
@@ -1498,7 +1498,7 @@
     {
         "Entry": "gml_GlobalScript_ShadowSongPacket",
         "Find": "buffer_delete(arg0);",
-        "Value": "if (vs_online_is_custom()) { try{obj.chart_id = buffer_read(arg0, buffer_string); obj.songId = vs_online_song_id_from_chart(obj.chart_id);}catch (ex){} }buffer_delete(arg0);",
+        "Value": "vs_lobby_queue_read_chart_ext(obj, arg0);buffer_delete(arg0);",
         "Type": 1
     },
     {

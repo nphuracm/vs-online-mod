@@ -115,6 +115,49 @@ function vs_lobby_bind_queue_song_id(_s)
     return false;
 }
 
+// Custom AddSong/ShadowSong append chart_id after vanilla u16/s8 fields.
+// Never stomp a valid songId when chart lookup fails (empty wire chart_id → -1).
+function vs_lobby_queue_read_chart_ext(_obj, _buf)
+{
+    if (!vs_online_is_custom()) return;
+    try
+    {
+        var cid = buffer_read(_buf, buffer_string);
+        if (cid != undefined && string(cid) != "")
+        {
+            _obj.chart_id = string(cid);
+            var sid = vs_online_song_id_from_chart(_obj.chart_id);
+            if (sid >= 0) _obj.songId = sid;
+        }
+    }
+    catch (ex) {}
+    vs_lobby_bind_queue_song_id(_obj);
+}
+
+function vs_lobby_queue_display_song(_entry)
+{
+    if (_entry == undefined) return undefined;
+    vs_lobby_bind_queue_song_id(_entry);
+    if (vs_online_is_custom())
+    {
+        var song = undefined;
+        if (variable_struct_exists(_entry, "songId"))
+            song = vs_online_song_from_id(_entry.songId);
+        if (song == undefined)
+            song = vs_online_missing_song(vs_online_queue_chart_id(_entry));
+        return song;
+    }
+    if (!variable_global_exists("song_list") || !is_array(global.song_list)) return undefined;
+    if (!variable_struct_exists(_entry, "songId")) return vs_online_missing_song(vs_online_queue_chart_id(_entry));
+    var sid = _entry.songId;
+    if (sid >= 0 && sid < array_length(global.song_list) && global.song_list[sid] != undefined)
+        return global.song_list[sid];
+    var song = vs_online_song_from_id(sid);
+    if (song == undefined)
+        song = vs_online_missing_song(vs_online_queue_chart_id(_entry));
+    return song;
+}
+
 function vs_online_song_from_id(_songId)
 {
     if (!variable_global_exists("song_list") || !is_array(global.song_list)) return undefined;
@@ -513,8 +556,7 @@ function vs_lobby_queue_confirm_song()
     if (!is_array(o_st_handle.songQueue) || array_length(o_st_handle.songQueue) <= 0) return undefined;
     var s = o_st_handle.songQueue[0];
     if (s == undefined) return undefined;
-    var song = undefined;
-    if (variable_struct_exists(s, "songId")) song = vs_online_song_from_id(s.songId);
+    var song = vs_lobby_queue_display_song(s);
     if (song == undefined) return undefined;
     vs_lobby_unlock_pad_id(struct_get_fallback(song, "song_id", s.songId));
     if (!vs_lobby_song_has_diff(song, 3)) song.has_encore = false;
