@@ -129,6 +129,27 @@ function vs_lobby_queue_apply_chart_id(_obj, _cid)
     vs_lobby_bind_queue_song_id(_obj);
 }
 
+// SendQueue member roster: Steam uses u64 ids, custom server uses UUID strings.
+function vs_lobby_pkt_member_ids_are_string()
+{
+    return vs_online_is_custom() || vs_ws_is_open();
+}
+
+function vs_lobby_pkt_write_member_id(_buf, _id)
+{
+    if (is_string(_id) || vs_lobby_pkt_member_ids_are_string())
+        buffer_write(_buf, buffer_string, string(_id));
+    else
+        buffer_write(_buf, buffer_u64, real(_id));
+}
+
+function vs_lobby_pkt_read_member_id(_buf)
+{
+    if (vs_lobby_pkt_member_ids_are_string())
+        return buffer_read(_buf, buffer_string);
+    return buffer_read(_buf, buffer_u64);
+}
+
 function vs_lobby_spi_finish_read(_obj, _buf)
 {
     if (_obj == undefined) return;

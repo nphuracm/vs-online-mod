@@ -400,6 +400,8 @@ function vs_online_is_custom()
     {
         return false;
     }
+    // Active custom lobby session — don't re-fail on a transient config read.
+    if (vs_ws_is_open()) return true;
     var cfg = vs_online_get_config();
     return cfg != undefined && variable_struct_exists(cfg, "server") && cfg.server != "";
 }

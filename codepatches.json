@@ -205,13 +205,25 @@
     {
         "Entry": "gml_GlobalScript_SendQueuePacket",
         "Find": "buffer_write(buffer, buffer_u64, member.id);",
-        "Value": "if (vs_online_is_custom()) buffer_write(buffer, buffer_string, string(member.id)); else buffer_write(buffer, buffer_u64, member.id);",
+        "Value": "vs_lobby_pkt_write_member_id(buffer, member.id);",
+        "Type": 0
+    },
+    {
+        "Entry": "gml_GlobalScript_SendQueuePacket",
+        "Find": "if (vs_online_is_custom()) buffer_write(buffer, buffer_string, string(member.id)); else buffer_write(buffer, buffer_u64, member.id);",
+        "Value": "vs_lobby_pkt_write_member_id(buffer, member.id);",
         "Type": 0
     },
     {
         "Entry": "gml_GlobalScript_SendQueuePacket",
         "Find": "var _id = buffer_read(arg0, buffer_u64);",
-        "Value": "var _id = vs_online_is_custom() ? buffer_read(arg0, buffer_string) : buffer_read(arg0, buffer_u64);",
+        "Value": "var _id = vs_lobby_pkt_read_member_id(arg0);",
+        "Type": 0
+    },
+    {
+        "Entry": "gml_GlobalScript_SendQueuePacket",
+        "Find": "var _id = vs_online_is_custom() ? buffer_read(arg0, buffer_string) : buffer_read(arg0, buffer_u64);",
+        "Value": "var _id = vs_lobby_pkt_read_member_id(arg0);",
         "Type": 0
     },
     {
@@ -778,6 +790,12 @@
         "Entry": "gml_GlobalScript_register_packet_types",
         "Find": "register_packet_type(61, SendStickerPacket);",
         "Value": "register_packet_type(61, SendStickerPacket);register_packet_type(101, SuggestSongPacket);",
+        "Type": 0
+    },
+    {
+        "Entry": "gml_Object_o_st_handle_Other_69",
+        "Find": "            if (steam_lobby_is_owner())\n            {\n                send_packet(SendQueuePacket);\n            }",
+        "Value": "            if (steam_lobby_is_owner() && !vs_online_is_custom())\n            {\n                send_packet(SendQueuePacket);\n            }",
         "Type": 0
     },
     {
