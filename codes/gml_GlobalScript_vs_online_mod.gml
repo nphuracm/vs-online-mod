@@ -765,6 +765,7 @@ function vs_online_scores_merge_when_ready()
         return;
     }
     global.vs_csm_merge_pending = false;
+    if (vs_csm_scores_merge_alive()) return;
     vs_csm_scores_merge_start();
 }
 

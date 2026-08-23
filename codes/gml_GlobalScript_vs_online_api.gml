@@ -551,6 +551,27 @@ function vs_http_flush_deferred()
     vs_http_pump();
 }
 
+// Move queued authed (non-OAuth) jobs aside while device authorization is active.
+function vs_http_sweep_defer_for_device()
+{
+    if (!vs_auth_device_flow_active()) return;
+    vs_http_q_init();
+    var keep = [];
+    var i = 0;
+    repeat (array_length(global.vs_http_q))
+    {
+        var j = global.vs_http_q[i];
+        if (vs_http_should_defer_for_device(j))
+            array_push(global.vs_http_deferred, j);
+        else
+            array_push(keep, j);
+        i++;
+    }
+    global.vs_http_q = keep;
+    vs_http_prioritize_oauth();
+    vs_http_pump();
+}
+
 function vs_http_prioritize_oauth()
 {
     vs_http_q_init();

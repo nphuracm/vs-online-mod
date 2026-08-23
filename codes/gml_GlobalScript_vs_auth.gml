@@ -53,6 +53,7 @@ function vs_auth_flow_started(_ok, _data, _status)
         vs_auth_note("device_authorization http=" + string(_status) + " code=" + string(user_code));
         play_se(sfx_songsel_select);
         vs_auth_open_device_page();
+        vs_http_sweep_defer_for_device();
     }
     else
     {
@@ -122,6 +123,7 @@ function vs_auth_flow_polled(_ok, _data, _status)
     stage = 0;
     message = "Device flow failed (" + err + ") - press Enter to restart.";
     vs_auth_note("token FAIL http=" + string(_status) + " err=" + err);
+    vs_online_scores_merge_when_ready();
 }
 
 function vs_auth_on_poll(_ok, _data, _status)
@@ -137,6 +139,7 @@ function vs_auth_close()
         global.vs_oauth_start_q = [];
     }
     vs_http_flush_deferred();
+    vs_online_scores_merge_when_ready();
     instance_destroy();
 }
 
@@ -295,6 +298,7 @@ function vs_auth_step()
         {
             stage = 0;
             message = "Code expired - press Enter to restart.";
+            vs_online_scores_merge_when_ready();
         }
         else
         {

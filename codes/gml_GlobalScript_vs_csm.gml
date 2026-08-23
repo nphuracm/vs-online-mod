@@ -1666,6 +1666,7 @@ function vs_csm_scores_merge_on_complete()
 
 function vs_csm_scores_merge_start()
 {
+    if (vs_csm_scores_merge_alive()) return;
     if (!vs_online_scores_sync_ok()) return;
     if (!vs_online_is_custom() || !vs_online_is_account()) return;
     if (!variable_global_exists("highscores") || !variable_global_exists("song_list")) return;
@@ -1822,7 +1823,7 @@ function vs_csm_scores_merge_apply(_job, _server, _data)
         if (variable_struct_exists(_data, "exScore"))
         {
             var ex = _data.exScore;
-            if (is_real(ex) && ex > 0)
+            if (is_real(ex) && ex >= 0)
             {
                 ex = floor(ex);
                 variable_struct_set(row, "game_score", ex);
