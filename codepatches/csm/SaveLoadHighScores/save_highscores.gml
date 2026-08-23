@@ -1,3 +1,7 @@
+// Custom-server mode: custom_highscore is rebuilt at startup from the server
+// (vs_csm_scores_merge_flush). Do not persist in-session edits here.
+if (!vs_online_is_custom())
+{
 ini_open(working_directory + "custom_highscore");
 
 for (var i = 0; i < array_length(global.highscores.normal); i++)
@@ -46,4 +50,5 @@ for (var i = 0; i < array_length(global.highscores.shatter); i++)
 }
 
 ini_close();
+}
 ini_open(global.highscore_file);

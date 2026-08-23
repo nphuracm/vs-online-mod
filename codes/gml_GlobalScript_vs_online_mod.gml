@@ -707,7 +707,8 @@ function vs_online_reload_scores_if_imported()
     vs_online_rating_cache_apply();
 }
 
-// Called at the end of load_highscores (after song_list + custom_highscore load).
+// Called at the end of load_highscores. Custom mode skips loading
+// custom_highscore; vs_csm_scores_merge rebuilds it from the server.
 function vs_online_after_load_highscores()
 {
     if (variable_global_exists("vs_online_rescore_after_import") && global.vs_online_rescore_after_import)
@@ -715,7 +716,9 @@ function vs_online_after_load_highscores()
         global.vs_online_rescore_after_import = false;
         vs_online_rating_cache_apply();
     }
-    if (variable_global_exists("vs_online_custom_hs_scrub_pending") && global.vs_online_custom_hs_scrub_pending)
+    if (!vs_online_is_custom()
+        && variable_global_exists("vs_online_custom_hs_scrub_pending")
+        && global.vs_online_custom_hs_scrub_pending)
     {
         global.vs_online_custom_hs_scrub_pending = false;
         var scrubbed = vs_csm_custom_hs_scrub_phantoms();

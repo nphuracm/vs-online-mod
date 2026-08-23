@@ -239,6 +239,30 @@ function vs_online_get_my_chart_score(_chartId, _difficulty, _sha1, _on_done)
     vs_online_get_json(url, true, _on_done);
 }
 
+// Batch PB lookup for startup sync (POST /charts/scores/me/lookup).
+function vs_online_lookup_my_chart_scores(_jobs, _on_done)
+{
+    if (!vs_online_is_account())
+    {
+        if (_on_done != undefined) { _on_done(false, undefined, 0); }
+        return;
+    }
+    var items = [];
+    var i = 0;
+    repeat (array_length(_jobs))
+    {
+        var j = _jobs[i];
+        array_push(items,
+        {
+            chartId: j.chart_id,
+            difficulty: vs_online_diff_submit(j.diff),
+            sha1: j.sha1
+        });
+        i++;
+    }
+    vs_online_post_json("/api/v1/charts/scores/me/lookup", { items: items }, _on_done);
+}
+
 function vs_http_headers_create(_spec)
 {
     var hdr = ds_map_create();

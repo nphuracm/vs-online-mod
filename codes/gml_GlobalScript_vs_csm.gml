@@ -1397,12 +1397,26 @@ function vs_csm_hs_store_combo(_id, _diff, _combo)
     save_highscores();
 }
 
-// Startup sync: pull /scores/me into custom_highscore for download-manager
-// charts that match the server catalog. Skips:
+function vs_csm_hs_empty_row()
+{
+    return { score: 0, game_score: 0, max_combo: 0, lamp: UnknownEnum.Value_0, game_perc: 0 };
+}
+
+// custom_highscore is ephemeral in custom-server mode: rebuilt each startup from
+// POST /charts/scores/me/lookup. Wipe any leftover file before fetching.
+function vs_csm_custom_hs_wipe()
+{
+    var path = working_directory + "custom_highscore";
+    if (file_exists(path))
+        file_delete(path);
+}
+
+// Startup sync: batch POST /charts/scores/me/lookup → overwrite in-memory PBs for
+// hits, then rewrite custom_highscore with only those rows. Skips:
 //   - untracked local customs (no .vs_download.json)
 //   - charts flagged needsUpdate (published update OR local edits / WIP)
-// Only writes when the server has a score for this exact local sha1.
-// Failures and misses leave local alone. Never touches highscore_table.
+// Misses / HTTP failure leave memory at zero (custom_highscore not loaded in
+// custom mode). Never touches highscore_table.
 function vs_csm_chart_has_pending_update(_chartId)
 {
     if (_chartId == undefined || _chartId == "") return false;
@@ -1442,16 +1456,6 @@ function vs_csm_merge_server_score_ok(_v)
 {
     if (!is_real(_v) || _v != _v || _v < 0) return false;
     if (_v > 1010000) return false;
-    return true;
-}
-
-function vs_csm_merge_server_plausible(_server, _row)
-{
-    if (!vs_csm_merge_server_score_ok(_server)) return false;
-    if (_row == undefined) return true;
-    var g = variable_struct_get(_row, "game_score");
-    if (g != undefined && is_real(g) && g > 0 && g < 5000 && _server > 500000)
-        return false;
     return true;
 }
 
@@ -1535,6 +1539,7 @@ function vs_csm_scores_merge_start()
         return;
     }
     global.vs_csm_merge_pending = false;
+    vs_csm_custom_hs_wipe();
 
     var jobs = [];
     var diffs = ["OPENING", "MIDDLE", "FINALE", "ENCORE", "PRELUDE"];
@@ -1546,12 +1551,7 @@ function vs_csm_scores_merge_start()
         if (vs_csm_chart_has_pending_update(song.chart_id)) continue;
         for (var d = 0; d < 5; d++)
         {
-            var row = undefined;
-            if (i < array_length(global.highscores.normal) && d < array_length(global.highscores.normal[i]))
-                row = global.highscores.normal[i][d];
             var sha = vs_online_chart_sha1(song.chart_id, diffs[d]);
-            var loc = vs_csm_row_score(row);
-            // Need a real chart file sha — scores/me is versioned by sha1.
             if (sha == undefined || sha == "") continue;
             array_push(jobs,
             {
@@ -1561,7 +1561,7 @@ function vs_csm_scores_merge_start()
                 chart_id: song.chart_id,
                 diff: diffs[d],
                 sha1: sha,
-                local_score: loc
+                hs_section: song.chart_id
             });
         }
     }
@@ -1573,9 +1573,7 @@ function vs_csm_scores_merge_start()
             if (sh == undefined || !variable_struct_exists(sh, "is_custom")) continue;
             if (!vs_dlmgr_tracked(sh.chart_id)) continue;
             if (vs_csm_chart_has_pending_update(sh.chart_id)) continue;
-            var srow = (s < array_length(global.highscores.shatter)) ? global.highscores.shatter[s] : undefined;
             var sha2 = vs_online_chart_sha1(sh.chart_id, sh.difficulty_name);
-            var loc2 = vs_csm_row_score(srow);
             if (sha2 == undefined || sha2 == "") continue;
             array_push(jobs,
             {
@@ -1585,7 +1583,7 @@ function vs_csm_scores_merge_start()
                 chart_id: sh.chart_id,
                 diff: sh.difficulty_name,
                 sha1: sha2,
-                local_score: loc2
+                hs_section: vs_csm_shatter_hs_section(sh)
             });
         }
     }
@@ -1594,7 +1592,16 @@ function vs_csm_scores_merge_start()
     if (variable_global_exists("vs_csm_merge_seq") && is_real(global.vs_csm_merge_seq))
         seq = global.vs_csm_merge_seq + 1;
     global.vs_csm_merge_seq = seq;
-    global.vs_csm_merge = { jobs: jobs, idx: 0, dirty: [], seq: seq };
+    global.vs_csm_merge =
+    {
+        jobs: jobs,
+        batch_i: 0,
+        batch_size: 500,
+        legacy_i: 0,
+        legacy: false,
+        dirty: [],
+        seq: seq
+    };
     vs_csm_scores_merge_next();
 }
 
@@ -1611,13 +1618,34 @@ function vs_csm_scores_merge_next()
 {
     if (!vs_csm_scores_merge_alive()) return;
     var st = global.vs_csm_merge;
-    if (st.idx >= array_length(st.jobs))
+    if (variable_struct_exists(st, "legacy") && st.legacy)
+    {
+        if (st.legacy_i >= array_length(st.jobs))
+        {
+            vs_csm_scores_merge_flush();
+            return;
+        }
+        var leg = st.jobs[st.legacy_i];
+        vs_online_get_my_chart_score(leg.chart_id, leg.diff, leg.sha1, vs_csm_scores_merge_legacy_done);
+        return;
+    }
+    var jobs = st.jobs;
+    var bs = 500;
+    if (variable_struct_exists(st, "batch_size")) bs = st.batch_size;
+    var bi = 0;
+    if (variable_struct_exists(st, "batch_i")) bi = st.batch_i;
+    var start = bi * bs;
+    if (start >= array_length(jobs))
     {
         vs_csm_scores_merge_flush();
         return;
     }
-    var job = st.jobs[st.idx];
-    vs_online_get_my_chart_score(job.chart_id, job.diff, job.sha1, vs_csm_scores_merge_done);
+    var batchEnd = start + bs;
+    if (batchEnd > array_length(jobs)) batchEnd = array_length(jobs);
+    var slice = array_create(0);
+    for (var i = start; i < batchEnd; i++)
+        array_push(slice, jobs[i]);
+    vs_online_lookup_my_chart_scores(slice, vs_csm_scores_merge_batch_done);
 }
 
 function vs_csm_scores_merge_apply(_job, _server)
@@ -1626,6 +1654,7 @@ function vs_csm_scores_merge_apply(_job, _server)
     if (_server == undefined || !is_real(_server)) _server = 0;
     _server = floor(real(_server));
     if (_server < 0) _server = 0;
+    if (!vs_csm_merge_server_score_ok(_server)) return;
 
     var row = undefined;
     var at = undefined;
@@ -1649,19 +1678,19 @@ function vs_csm_scores_merge_apply(_job, _server)
     }
     if (row == undefined) return;
 
-    if (!vs_csm_merge_server_plausible(_server, row)) return;
-
-    var cur = vs_csm_row_score(row);
-    // Only pull when server PB beats local — never downgrade or overwrite with junk.
-    if (_server <= cur) return;
-
     variable_struct_set(row, "score", _server);
     if (at != undefined) variable_struct_set(at, "score", _server);
 
     if (!vs_csm_scores_merge_alive()) return;
     var st = global.vs_csm_merge;
     if (!variable_struct_exists(st, "dirty") || !is_array(st.dirty)) st.dirty = [];
-    array_push(st.dirty, { chart_id: _job.chart_id, diff: _job.diff, score: _server });
+    var sec = variable_struct_exists(_job, "hs_section") ? string(_job.hs_section) : string(_job.chart_id);
+    array_push(st.dirty,
+    {
+        hs_section: sec,
+        diff: _job.diff,
+        score: _server
+    });
 }
 
 function vs_csm_scores_merge_flush()
@@ -1669,47 +1698,84 @@ function vs_csm_scores_merge_flush()
     if (!vs_csm_scores_merge_alive()) return;
     var st = global.vs_csm_merge;
     var dirty = variable_struct_exists(st, "dirty") ? st.dirty : undefined;
-    if (dirty == undefined || !is_array(dirty) || array_length(dirty) <= 0)
+    vs_csm_custom_hs_wipe();
+    if (dirty != undefined && is_array(dirty) && array_length(dirty) > 0)
     {
-        global.vs_csm_merge = undefined;
-        return;
-    }
-    try
-    {
-        ini_open(working_directory + "custom_highscore");
-        for (var i = 0; i < array_length(dirty); i++)
+        try
         {
-            var e = dirty[i];
-            if (e == undefined) continue;
-            var cid = string(struct_get_fallback(e, "chart_id", ""));
-            var diff = string(struct_get_fallback(e, "diff", ""));
-            if (cid == "" || diff == "") continue;
-            ini_write_real(cid, diff, real(struct_get_fallback(e, "score", 0)));
+            ini_open(working_directory + "custom_highscore");
+            for (var i = 0; i < array_length(dirty); i++)
+            {
+                var e = dirty[i];
+                if (e == undefined) continue;
+                var sec = string(struct_get_fallback(e, "hs_section", ""));
+                var diff = string(struct_get_fallback(e, "diff", ""));
+                if (sec == "" || diff == "") continue;
+                ini_write_real(sec, diff, real(struct_get_fallback(e, "score", 0)));
+            }
+            ini_close();
         }
-        ini_close();
-    }
-    catch (_e)
-    {
-        try { ini_close(); } catch (_e2) { }
+        catch (_e)
+        {
+            try { ini_close(); } catch (_e2) { }
+        }
     }
     global.vs_csm_merge = undefined;
 }
 
-function vs_csm_scores_merge_done(_ok, _data, _status)
+function vs_csm_scores_merge_process_hit(_job, _data)
+{
+    if (_job == undefined || _data == undefined) return;
+    if (!variable_struct_exists(_data, "found") || !_data.found) return;
+    var server_ = variable_struct_get(_data, "score");
+    if (server_ == undefined || !is_real(server_)) server_ = 0;
+    vs_csm_scores_merge_apply(_job, server_);
+}
+
+function vs_csm_scores_merge_batch_done(_ok, _data, _status)
 {
     if (!vs_csm_scores_merge_alive()) return;
     var st = global.vs_csm_merge;
-    if (st.idx >= array_length(st.jobs)) return;
-    var job = st.jobs[st.idx];
-    // Only overwrite when the server has a PB for this exact local sha1.
-    // Miss / HTTP failure / WIP sha: leave local alone (silent).
-    if (_ok && _data != undefined && variable_struct_exists(_data, "found") && _data.found)
+    var jobs = st.jobs;
+    var bs = 500;
+    if (variable_struct_exists(st, "batch_size")) bs = st.batch_size;
+    var bi = 0;
+    if (variable_struct_exists(st, "batch_i")) bi = st.batch_i;
+    var start = bi * bs;
+    var sliceLen = 0;
+    if (start < array_length(jobs))
     {
-        var server_ = variable_struct_get(_data, "score");
-        if (server_ != undefined && is_real(server_))
-            vs_csm_scores_merge_apply(job, server_);
+        var batchEnd = start + bs;
+        if (batchEnd > array_length(jobs)) batchEnd = array_length(jobs);
+        sliceLen = batchEnd - start;
+    }
+    if (!_ok || _data == undefined || !variable_struct_exists(_data, "items"))
+    {
+        st.legacy = true;
+        st.legacy_i = start;
+        vs_csm_scores_merge_next();
+        return;
+    }
+    var items = _data.items;
+    if (is_array(items))
+    {
+        var n = sliceLen;
+        if (array_length(items) < n) n = array_length(items);
+        for (var i = 0; i < n; i++)
+            vs_csm_scores_merge_process_hit(jobs[start + i], items[i]);
     }
     if (!vs_csm_scores_merge_alive()) return;
-    st.idx += 1;
+    st.batch_i += 1;
+    vs_csm_scores_merge_next();
+}
+
+function vs_csm_scores_merge_legacy_done(_ok, _data, _status)
+{
+    if (!vs_csm_scores_merge_alive()) return;
+    var st = global.vs_csm_merge;
+    if (st.legacy_i < array_length(st.jobs) && _ok)
+        vs_csm_scores_merge_process_hit(st.jobs[st.legacy_i], _data);
+    if (!vs_csm_scores_merge_alive()) return;
+    st.legacy_i += 1;
     vs_csm_scores_merge_next();
 }
