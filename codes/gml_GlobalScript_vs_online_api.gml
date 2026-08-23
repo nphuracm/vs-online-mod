@@ -1951,7 +1951,7 @@ function vs_online_highscore_file(_orig)
     var base = vs_online_highscore_base(_orig);
     if (vs_online_is_custom())
     {
-        return base + "_vson" + string_copy(sha1_string_utf8(vs_online_server_url()), 1, 8);
+        return base + "_" + vs_online_server_vson_tag(vs_online_server_url());
     }
     return base;
 }
@@ -1967,7 +1967,7 @@ function vs_online_highscore_is_dev()
 function vs_online_rating_cache_key()
 {
     if (!vs_online_is_custom()) return "steam";
-    return "vson" + string_copy(sha1_string_utf8(vs_online_server_url()), 1, 8);
+    return vs_online_server_vson_tag(vs_online_server_url());
 }
 
 function vs_online_rating_cache_write(_rscore)

@@ -23,6 +23,7 @@
 //   "ws": "wss://test-api.8mi.tech",       // optional lobby WS (derived from server if omitted)
 //   "configVersion": 1,                     // endpoint migration schema (mod-managed)
 //   "configUpdatedAt": 1755792000,          // unix seconds when endpoints last changed
+//   "scoreImportVersion": 1,                // one-time local score import schema (mod-managed)
 //   "playerId": "...",                        // filled in by M2 (identity)
 //   "token": "...",                           // bearer token
 //   "refresh_token": "...",                   // device-flow refresh token
@@ -172,6 +173,11 @@ function vs_online_config_stamp_endpoints(_cfg)
 function vs_online_config_apply_migrations(_cfg)
 {
     var migrated = false;
+    var preServer = "";
+    if (variable_struct_exists(_cfg, "server") && _cfg.server != "")
+    {
+        preServer = vs_online_trim_url(_cfg.server);
+    }
     var ver = vs_online_config_read_version(_cfg);
     if (ver < 1)
     {
@@ -207,6 +213,14 @@ function vs_online_config_apply_migrations(_cfg)
         _cfg.frontend = vs_online_default_frontend();
         migrated = true;
     }
+    if (!variable_struct_exists(_cfg, "scoreImportVersion") || floor(real(_cfg.scoreImportVersion)) < 1)
+    {
+        if (vs_online_score_import_v1(_cfg, preServer))
+        {
+            migrated = true;
+        }
+        _cfg.scoreImportVersion = 1;
+    }
     return migrated;
 }
 
@@ -222,6 +236,177 @@ function vs_online_trim_url(_s)
         s = "https://" + s;
     }
     return s;
+}
+
+function vs_online_server_vson_tag(_url)
+{
+    return "vson" + string_copy(sha1_string_utf8(vs_online_trim_url(_url)), 1, 8);
+}
+
+function vs_online_legacy_score_import_urls()
+{
+    var urls = [];
+    array_push(urls, "https://test-api.vividstasis.cn");
+    array_push(urls, "https://online-api.vividstasis.cn");
+    array_push(urls, "https://online-test.vividstasis.cn");
+    array_push(urls, "https://online.vividstasis.cn");
+    return urls;
+}
+
+function vs_online_url_list_has(_urls, _url)
+{
+    var u = vs_online_trim_url(_url);
+    var i = 0;
+    if (u == "") return false;
+    repeat (array_length(_urls))
+    {
+        if (vs_online_trim_url(_urls[i]) == u) return true;
+        i++;
+    }
+    return false;
+}
+
+function vs_online_score_import_source_urls(_cfg, _preServer)
+{
+    var urls = [];
+    var legacy = vs_online_legacy_score_import_urls();
+    var i = 0;
+    var ps = "";
+    repeat (array_length(legacy))
+    {
+        array_push(urls, legacy[i]);
+        i++;
+    }
+    if (_preServer != "")
+    {
+        ps = vs_online_trim_url(_preServer);
+        if (!vs_online_url_list_has(urls, ps)) array_push(urls, ps);
+    }
+    return urls;
+}
+
+function vs_online_score_import_copy_file(_src, _dst)
+{
+    var ok = false;
+    if (file_exists(_src) == false) return false;
+    if (file_exists(_dst)) return false;
+    ok = file_copy(_src, _dst);
+    return ok;
+}
+
+function vs_online_score_import_rating_key(_oldTag, _newTag)
+{
+    var moved = false;
+    var oldV = 0;
+    var newV = 0;
+    var idx = 1;
+    var pf = "";
+    var useOld = false;
+    if (_oldTag == _newTag) return moved;
+    ini_open("custom_profile");
+    oldV = ini_read_real("vsonline_rating", _oldTag, 0);
+    newV = ini_read_real("vsonline_rating", _newTag, 0);
+    useOld = false;
+    if (vs_online_rscore_ok(oldV) && oldV > 0)
+    {
+        useOld = true;
+        if (vs_online_rscore_ok(newV) && newV > 0 && oldV <= newV) useOld = false;
+    }
+    if (useOld)
+    {
+        ini_write_real("vsonline_rating", _newTag, oldV);
+        moved = true;
+    }
+    ini_close();
+    repeat (8)
+    {
+        pf = "profile" + string(idx) + "/profile";
+        if (file_exists(pf))
+        {
+            ini_open(pf);
+            oldV = ini_read_real("profile", "ratinglast_" + _oldTag, 0);
+            newV = ini_read_real("profile", "ratinglast_" + _newTag, 0);
+            useOld = false;
+            if (vs_online_rscore_ok(oldV) && oldV > 0)
+            {
+                useOld = true;
+                if (vs_online_rscore_ok(newV) && newV > 0 && oldV <= newV) useOld = false;
+            }
+            if (useOld)
+            {
+                ini_write_real("profile", "ratinglast_" + _newTag, oldV);
+                moved = true;
+            }
+            ini_close();
+        }
+        idx++;
+    }
+    return moved;
+}
+
+// One-time import: copy legacy _vson* highscore tables and rating cache keys
+// onto the current server tag. Skips when the dest file already exists.
+function vs_online_score_import_v1(_cfg, _preServer)
+{
+    var server = vs_online_default_server();
+    var newTag = "";
+    var legacy = [];
+    var stems = [];
+    var dirs = [];
+    var copied = 0;
+    var rated = 0;
+    var li = 0;
+    var di = 1;
+    var oldTag = "";
+    var d = 0;
+    var stem = 0;
+    var base = "";
+    var src = "";
+    var dst = "";
+    if (variable_struct_exists(_cfg, "server") && _cfg.server != "")
+    {
+        server = vs_online_trim_url(_cfg.server);
+    }
+    newTag = vs_online_server_vson_tag(server);
+    legacy = vs_online_score_import_source_urls(_cfg, _preServer);
+    array_push(stems, "highscore_table");
+    array_push(stems, "highscore_table_dev");
+    array_push(dirs, "");
+    repeat (8)
+    {
+        array_push(dirs, "profile" + string(di) + "/");
+        di++;
+    }
+    repeat (array_length(legacy))
+    {
+        oldTag = vs_online_server_vson_tag(legacy[li]);
+        if (oldTag != newTag)
+        {
+            d = 0;
+            repeat (array_length(dirs))
+            {
+                stem = 0;
+                repeat (array_length(stems))
+                {
+                    base = dirs[d] + stems[stem];
+                    src = base + "_" + oldTag;
+                    dst = base + "_" + newTag;
+                    if (vs_online_score_import_copy_file(src, dst)) copied++;
+                    stem++;
+                }
+                d++;
+            }
+            if (vs_online_score_import_rating_key(oldTag, newTag)) rated++;
+        }
+        li++;
+    }
+    if (copied > 0 || rated > 0)
+    {
+        show_debug_message("VS Online: score import v1 copied=" + string(copied) + " ratingKeys=" + string(rated) + " -> " + newTag);
+        global.vs_online_score_imported = true;
+        return true;
+    }
+    return false;
 }
 
 function vs_online_config_write(_cfg)
@@ -490,6 +675,21 @@ function vs_online_opt_toggle_change(_v)
     else if (_v != 1 && was == 1) vs_online_apply_custom_off();
 }
 
+function vs_online_reload_scores_if_imported()
+{
+    if (!variable_global_exists("vs_online_score_imported") || !global.vs_online_score_imported)
+    {
+        return;
+    }
+    global.vs_online_score_imported = false;
+    if (variable_global_exists("highscore_file"))
+    {
+        global.highscore_file = vs_online_highscore_file(global.highscore_file);
+    }
+    try { load_highscores(); } catch (_e) { }
+    vs_online_rating_cache_apply();
+}
+
 function vs_online_highscore_base(_orig)
 {
     var s = string(_orig);
@@ -516,6 +716,7 @@ function vs_online_apply_custom_on()
         vs_online_rating_cache_write_key("steam", global.rscore);
     vs_csm_scores_merge_invalidate();
     vs_online_get_config();
+    vs_online_reload_scores_if_imported();
     if (variable_global_exists("highscore_file"))
         global.highscore_file = vs_online_highscore_file(global.highscore_file);
     // Hot-switch must reload the server-suffixed table; otherwise PBs stay on
@@ -534,7 +735,7 @@ function vs_online_apply_custom_off()
     // before swapping the displayed rscore back.
     if (variable_global_exists("rscore") && vs_online_rscore_ok(global.rscore))
     {
-        var ckey = "vson" + string_copy(sha1_string_utf8(vs_online_server_url()), 1, 8);
+        var ckey = vs_online_server_vson_tag(vs_online_server_url());
         vs_online_rating_cache_write_key(ckey, global.rscore);
     }
     vs_csm_scores_merge_invalidate();
@@ -830,6 +1031,7 @@ function vs_online_init()
     vs_ws_start_listener();
     if (vs_online_is_custom())
     {
+        vs_online_reload_scores_if_imported();
         vs_online_rating_cache_apply();
         vs_online_ensure_identity(vs_online_init_on_identity);
     }

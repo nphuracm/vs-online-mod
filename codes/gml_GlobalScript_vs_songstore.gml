@@ -546,6 +546,10 @@ function vs_songstore_abs_url(_url)
     if (_url == undefined) return "";
     var u = string(_url);
     if (u == "") return "";
+  // CDN / legacy absolute URLs pass through; only relative paths are rebased.
+  // CDN / 旧绝对 URL 原样使用；仅相对路径接到当前服务器。
+    if (string_pos("http://", u) == 1 || string_pos("https://", u) == 1)
+        return vs_songstore_encode_url(string_replace_all(u, " ", "%20"));
     var marker = "/uploads/";
     var p = string_pos(marker, u);
     if (p <= 0)
