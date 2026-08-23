@@ -1816,6 +1816,16 @@ function vs_online_lb_q_init()
     if (!variable_global_exists("vs_lb_gen")) global.vs_lb_gen = 0;
 }
 
+function vs_online_lb_q_reset()
+{
+    vs_online_lb_q_init();
+    global.vs_lb_q = [];
+    global.vs_lb_gen += 1;
+    global.vs_rating_lb_lock = false;
+    if (variable_global_exists("vs_rating_lb_inst"))
+        global.vs_rating_lb_inst = undefined;
+}
+
 function vs_online_lb_q_push(_inst)
 {
     vs_online_lb_q_init();

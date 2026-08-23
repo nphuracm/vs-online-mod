@@ -1365,12 +1365,6 @@
     },
     {
         "Entry": "gml_GlobalScript_create_shatter_list",
-        "Find": "global.shatter_list[17].name = \"Angelstar?\";",
-        "Value": "",
-        "Type": 1
-    },
-    {
-        "Entry": "gml_GlobalScript_create_shatter_list",
         "Find": "if (get_story_progress() == 36)",
         "Value": "if (get_story_progress() == 36)\n{global.shatter_list[17].name = \"Angelstar?\";}\nCustomShatterReader();",
         "Type": 1
@@ -1533,39 +1527,39 @@
     },
     {
         "Entry": "gml_GlobalScript_AddSongPacket",
-        "Find": "return buffer;",
-        "Value": "if (vs_online_is_custom()) buffer_write(buffer, buffer_string, vs_online_queue_chart_id(arg0));return buffer;",
-        "Type": 1
+        "Find": "buffer_write(buffer, buffer_s8, arg0.difficulty);\n        return buffer;",
+        "Value": "buffer_write(buffer, buffer_s8, arg0.difficulty);\n        if (vs_online_is_custom())\n        {\n            buffer_write(buffer, buffer_string, vs_online_queue_chart_id(arg0));\n        }\n        return buffer;",
+        "Type": 0
     },
     {
         "Entry": "gml_GlobalScript_AddSongPacket",
-        "Find": "buffer_delete(arg0);",
-        "Value": "vs_lobby_queue_read_chart_ext(obj, arg0);buffer_delete(arg0);",
-        "Type": 1
+        "Find": "obj.difficulty = buffer_read(arg0, buffer_s8);\n        buffer_delete(arg0);",
+        "Value": "obj.difficulty = buffer_read(arg0, buffer_s8);\n        vs_lobby_queue_read_chart_ext(obj, arg0);\n        buffer_delete(arg0);",
+        "Type": 0
+    },
+    {
+        "Entry": "gml_GlobalScript_ShadowSongPacket",
+        "Find": "buffer_write(buffer, buffer_s8, arg0.difficulty);\n        return buffer;",
+        "Value": "buffer_write(buffer, buffer_s8, arg0.difficulty);\n        if (vs_online_is_custom())\n        {\n            buffer_write(buffer, buffer_string, vs_online_queue_chart_id(arg0));\n        }\n        return buffer;",
+        "Type": 0
+    },
+    {
+        "Entry": "gml_GlobalScript_ShadowSongPacket",
+        "Find": "obj.difficulty = buffer_read(arg0, buffer_s8);\n        buffer_delete(arg0);",
+        "Value": "obj.difficulty = buffer_read(arg0, buffer_s8);\n        vs_lobby_queue_read_chart_ext(obj, arg0);\n        buffer_delete(arg0);",
+        "Type": 0
     },
     {
         "Entry": "gml_GlobalScript_AddSongPacket",
-        "Find": "BasePacket(arg0, true, 3)",
-        "Value": "BasePacket(arg0, true, 3, buffer_grow)",
-        "Type": 1
+        "Find": "function AddSongPacket(arg0) : BasePacket(arg0, true, 3, 1) constructor",
+        "Value": "function AddSongPacket(arg0) : BasePacket(arg0, true, 3, buffer_grow) constructor",
+        "Type": 0
     },
     {
         "Entry": "gml_GlobalScript_ShadowSongPacket",
-        "Find": "return buffer;",
-        "Value": "if (vs_online_is_custom()) buffer_write(buffer, buffer_string, vs_online_queue_chart_id(arg0));return buffer;",
-        "Type": 1
-    },
-    {
-        "Entry": "gml_GlobalScript_ShadowSongPacket",
-        "Find": "buffer_delete(arg0);",
-        "Value": "vs_lobby_queue_read_chart_ext(obj, arg0);buffer_delete(arg0);",
-        "Type": 1
-    },
-    {
-        "Entry": "gml_GlobalScript_ShadowSongPacket",
-        "Find": "BasePacket(arg0, true, 3)",
-        "Value": "BasePacket(arg0, true, 3, buffer_grow)",
-        "Type": 1
+        "Find": "function ShadowSongPacket(arg0) : BasePacket(arg0, true, 3, 1) constructor",
+        "Value": "function ShadowSongPacket(arg0) : BasePacket(arg0, true, 3, buffer_grow) constructor",
+        "Type": 0
     },
     {
         "Entry": "gml_GlobalScript_SendQueuePacket",

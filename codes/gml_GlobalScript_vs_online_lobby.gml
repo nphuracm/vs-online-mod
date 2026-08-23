@@ -130,9 +130,11 @@ function vs_lobby_queue_apply_chart_id(_obj, _cid)
 }
 
 // SendQueue member roster: Steam uses u64 ids, custom server uses UUID strings.
+// Do not key off vs_ws_is_open() — after hot-switch to Steam the WS may still
+// be closing while is_custom is already false, which would mis-decode u64 ids.
 function vs_lobby_pkt_member_ids_are_string()
 {
-    return vs_online_is_custom() || vs_ws_is_open();
+    return vs_online_is_custom();
 }
 
 function vs_lobby_pkt_write_member_id(_buf, _id)
@@ -180,7 +182,7 @@ function vs_lobby_start_queued_song(_song)
         send_packet(ReportScorePacket, { score_: 0, flag: 1 });
         return false;
     }
-  var diff = vs_online_is_custom() ? global.songselect_difficulty : _song.difficulty;
+    var diff = vs_online_is_custom() ? global.songselect_difficulty : _song.difficulty;
     var sid = _song.songId;
     if (variable_struct_exists(playSong, "song_id"))
         sid = playSong.song_id;
