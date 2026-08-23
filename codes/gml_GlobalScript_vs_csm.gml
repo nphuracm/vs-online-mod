@@ -1529,6 +1529,114 @@ function vs_csm_custom_hs_scrub_phantoms()
     return n;
 }
 
+function vs_csm_scores_merge_reset_tracked_rows()
+{
+    if (!variable_global_exists("highscores") || !variable_global_exists("song_list")) return;
+    for (var i = 0; i < array_length(global.song_list); i++)
+    {
+        var song = global.song_list[i];
+        if (song == undefined || !variable_struct_exists(song, "is_custom")) continue;
+        if (!vs_dlmgr_tracked(song.chart_id)) continue;
+        if (i < array_length(global.highscores.normal))
+        {
+            for (var d = 0; d < 5; d++)
+            {
+                if (d < array_length(global.highscores.normal[i]))
+                    global.highscores.normal[i][d] = vs_csm_hs_empty_row();
+            }
+        }
+        if (variable_global_exists("highscores_at_load") && i < array_length(global.highscores_at_load.normal))
+        {
+            for (var d2 = 0; d2 < 5; d2++)
+            {
+                if (d2 < array_length(global.highscores_at_load.normal[i]))
+                    global.highscores_at_load.normal[i][d2] = vs_csm_hs_empty_row();
+            }
+        }
+    }
+    if (!variable_global_exists("shatter_list")) return;
+    for (var s = 0; s < array_length(global.shatter_list); s++)
+    {
+        var sh = global.shatter_list[s];
+        if (sh == undefined || !variable_struct_exists(sh, "is_custom")) continue;
+        if (!vs_dlmgr_tracked(sh.chart_id)) continue;
+        if (s < array_length(global.highscores.shatter))
+            global.highscores.shatter[s] = vs_csm_hs_empty_row();
+        if (variable_global_exists("highscores_at_load") && s < array_length(global.highscores_at_load.shatter))
+            global.highscores_at_load.shatter[s] = vs_csm_hs_empty_row();
+    }
+}
+
+function vs_csm_scores_merge_lamp_from_clear(_ct)
+{
+    if (!is_real(_ct)) return undefined;
+    var c = floor(_ct);
+    if (c >= 2) return UnknownEnum.Value_2;
+    if (c >= 1) return UnknownEnum.Value_1;
+    return UnknownEnum.Value_0;
+}
+
+function vs_csm_scores_merge_should_legacy(_status)
+{
+    if (!is_real(_status)) return true;
+    var s = floor(_status);
+    if (s == 404 || s == 501) return true;
+    if (s == 429 || s == 500 || s == 502 || s == 503 || s == 504) return false;
+    if (s <= 0) return false;
+    return true;
+}
+
+function vs_csm_scores_merge_begin_legacy(_start)
+{
+    if (!vs_csm_scores_merge_alive()) return;
+    var st = global.vs_csm_merge;
+    st.legacy = true;
+    st.legacy_i = _start;
+    st.batch_retries = 0;
+    vs_csm_scores_merge_next();
+}
+
+function vs_csm_scores_merge_batch_retry()
+{
+    vs_csm_scores_merge_next();
+}
+
+function vs_csm_scores_merge_schedule_batch_retry()
+{
+    if (!vs_csm_scores_merge_alive()) return;
+    var st = global.vs_csm_merge;
+    var retries = variable_struct_exists(st, "batch_retries") ? st.batch_retries : 0;
+    if (retries >= 3)
+    {
+        var bi = variable_struct_exists(st, "batch_i") ? st.batch_i : 0;
+        var bs = variable_struct_exists(st, "batch_size") ? st.batch_size : 500;
+        vs_csm_scores_merge_begin_legacy(bi * bs);
+        return;
+    }
+    st.batch_retries = retries + 1;
+    call_later(30 * (2 + retries), time_source_units_frames, vs_csm_scores_merge_batch_retry);
+}
+
+function vs_csm_scores_merge_on_complete()
+{
+    if (instance_exists(o_songselect_main))
+    {
+        with (o_songselect_main)
+        {
+            if (variable_instance_exists(id, "load_selected_song_info"))
+                load_selected_song_info();
+        }
+    }
+    if (instance_exists(o_songselect_shatter))
+    {
+        with (o_songselect_shatter)
+        {
+            if (variable_instance_exists(id, "load_selected_song_info"))
+                load_selected_song_info();
+        }
+    }
+}
+
 function vs_csm_scores_merge_start()
 {
     if (!vs_online_is_custom() || !vs_online_is_account()) return;
@@ -1540,6 +1648,7 @@ function vs_csm_scores_merge_start()
     }
     global.vs_csm_merge_pending = false;
     vs_csm_custom_hs_wipe();
+    vs_csm_scores_merge_reset_tracked_rows();
 
     var jobs = [];
     var diffs = ["OPENING", "MIDDLE", "FINALE", "ENCORE", "PRELUDE"];
@@ -1599,6 +1708,7 @@ function vs_csm_scores_merge_start()
         batch_size: 500,
         legacy_i: 0,
         legacy: false,
+        batch_retries: 0,
         dirty: [],
         seq: seq
     };
@@ -1648,7 +1758,7 @@ function vs_csm_scores_merge_next()
     vs_online_lookup_my_chart_scores(slice, vs_csm_scores_merge_batch_done);
 }
 
-function vs_csm_scores_merge_apply(_job, _server)
+function vs_csm_scores_merge_apply(_job, _server, _data)
 {
     if (_job == undefined) return;
     if (_server == undefined || !is_real(_server)) _server = 0;
@@ -1680,6 +1790,29 @@ function vs_csm_scores_merge_apply(_job, _server)
 
     variable_struct_set(row, "score", _server);
     if (at != undefined) variable_struct_set(at, "score", _server);
+
+    if (_data != undefined)
+    {
+        if (variable_struct_exists(_data, "exScore"))
+        {
+            var ex = _data.exScore;
+            if (is_real(ex) && ex > 0)
+            {
+                ex = floor(ex);
+                variable_struct_set(row, "game_score", ex);
+                if (at != undefined) variable_struct_set(at, "game_score", ex);
+            }
+        }
+        if (variable_struct_exists(_data, "clearType"))
+        {
+            var lp = vs_csm_scores_merge_lamp_from_clear(_data.clearType);
+            if (lp != undefined)
+            {
+                variable_struct_set(row, "lamp", lp);
+                if (at != undefined) variable_struct_set(at, "lamp", lp);
+            }
+        }
+    }
 
     if (!vs_csm_scores_merge_alive()) return;
     var st = global.vs_csm_merge;
@@ -1721,6 +1854,7 @@ function vs_csm_scores_merge_flush()
         }
     }
     global.vs_csm_merge = undefined;
+    vs_csm_scores_merge_on_complete();
 }
 
 function vs_csm_scores_merge_process_hit(_job, _data)
@@ -1729,7 +1863,7 @@ function vs_csm_scores_merge_process_hit(_job, _data)
     if (!variable_struct_exists(_data, "found") || !_data.found) return;
     var server_ = variable_struct_get(_data, "score");
     if (server_ == undefined || !is_real(server_)) server_ = 0;
-    vs_csm_scores_merge_apply(_job, server_);
+    vs_csm_scores_merge_apply(_job, server_, _data);
 }
 
 function vs_csm_scores_merge_batch_done(_ok, _data, _status)
@@ -1751,19 +1885,21 @@ function vs_csm_scores_merge_batch_done(_ok, _data, _status)
     }
     if (!_ok || _data == undefined || !variable_struct_exists(_data, "items"))
     {
-        st.legacy = true;
-        st.legacy_i = start;
-        vs_csm_scores_merge_next();
+        if (vs_csm_scores_merge_should_legacy(_status))
+            vs_csm_scores_merge_begin_legacy(start);
+        else
+            vs_csm_scores_merge_schedule_batch_retry();
         return;
     }
     var items = _data.items;
-    if (is_array(items))
+    if (!is_array(items) || array_length(items) != sliceLen)
     {
-        var n = sliceLen;
-        if (array_length(items) < n) n = array_length(items);
-        for (var i = 0; i < n; i++)
-            vs_csm_scores_merge_process_hit(jobs[start + i], items[i]);
+        vs_csm_scores_merge_begin_legacy(start);
+        return;
     }
+    st.batch_retries = 0;
+    for (var i = 0; i < sliceLen; i++)
+        vs_csm_scores_merge_process_hit(jobs[start + i], items[i]);
     if (!vs_csm_scores_merge_alive()) return;
     st.batch_i += 1;
     vs_csm_scores_merge_next();
