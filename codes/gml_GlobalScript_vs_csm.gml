@@ -1666,6 +1666,7 @@ function vs_csm_scores_merge_on_complete()
 
 function vs_csm_scores_merge_start()
 {
+    if (!vs_online_scores_sync_ok()) return;
     if (!vs_online_is_custom() || !vs_online_is_account()) return;
     if (!variable_global_exists("highscores") || !variable_global_exists("song_list")) return;
     if (!vs_csm_scores_merge_update_ready())

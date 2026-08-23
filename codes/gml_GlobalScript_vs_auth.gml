@@ -2,6 +2,16 @@
 // vs_auth.gml — vs_auth_panel actions as named scripts.
 // ============================================================================
 
+function vs_auth_device_flow_active()
+{
+    if (!instance_exists(vs_auth_panel)) return false;
+    with (vs_auth_panel)
+    {
+        if (!signed_in && device_code != "" && (stage == 1 || busy)) return true;
+    }
+    return false;
+}
+
 function vs_auth_note(_msg)
 {
     global.vs_auth_note_line = string(_msg);
@@ -63,6 +73,8 @@ function vs_auth_on_me(_ok2, _data2)
 {
     if (_ok2)
     {
+        vs_online_apply_me(_data2);
+        vs_online_on_session_ready();
         play_se(sfx_songsel_select);
         instance_destroy();
         return;
@@ -124,6 +136,7 @@ function vs_auth_close()
     {
         global.vs_oauth_start_q = [];
     }
+    vs_http_flush_deferred();
     instance_destroy();
 }
 

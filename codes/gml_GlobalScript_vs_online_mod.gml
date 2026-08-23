@@ -220,6 +220,16 @@ function vs_online_config_apply_migrations(_cfg)
         _cfg.frontend = vs_online_default_frontend();
         migrated = true;
     }
+    if (vs_online_host_is_test_vivid_api(_cfg.server))
+    {
+        _cfg.server = vs_online_default_server();
+        migrated = true;
+    }
+    if (vs_online_host_is_test_vivid_site(_cfg.frontend))
+    {
+        _cfg.frontend = vs_online_default_frontend();
+        migrated = true;
+    }
     if (!variable_struct_exists(_cfg, "scoreImportVersion") || floor(real(_cfg.scoreImportVersion)) < 1)
     {
         if (vs_online_score_import_v1(_cfg, preServer))
@@ -535,6 +545,16 @@ function vs_online_host_is_prod_site(_url)
     return (vs_online_url_host(_url) == "online.vividstasis.cn");
 }
 
+function vs_online_host_is_test_vivid_api(_url)
+{
+    return (vs_online_url_host(_url) == "test-api.vividstasis.cn");
+}
+
+function vs_online_host_is_test_vivid_site(_url)
+{
+    return (vs_online_url_host(_url) == "online-test.vividstasis.cn");
+}
+
 function vs_online_server_url()
 {
     return vs_online_get_config().server;
@@ -733,7 +753,12 @@ function vs_online_after_load_highscores()
 // Pull /scores/me only after check-updates finished (needsUpdate known).
 function vs_online_scores_merge_when_ready()
 {
-    if (!vs_online_is_custom() || !vs_online_is_account()) return;
+    if (!vs_online_scores_sync_ok())
+    {
+        if (vs_online_is_custom() && vs_online_is_account() && vs_online_identity_ready())
+            global.vs_csm_merge_pending = true;
+        return;
+    }
     if (!vs_csm_scores_merge_update_ready())
     {
         global.vs_csm_merge_pending = true;
@@ -988,6 +1013,19 @@ function vs_online_add_options()
 // achievements) require a signed-in ACCOUNT — a bare auto-minted guest can
 // only play already-downloaded charts. "Logged in" = an OAuth refresh token
 // (device flow) or an email (account) is present.
+function vs_online_identity_ready()
+{
+    return variable_global_exists("vs_identity_ok") && global.vs_identity_ok;
+}
+
+function vs_online_scores_sync_ok()
+{
+    if (!vs_online_is_custom() || !vs_online_is_account()) return false;
+    if (!vs_online_identity_ready()) return false;
+    if (vs_auth_device_flow_active()) return false;
+    return true;
+}
+
 function vs_online_is_account()
 {
     if (!vs_online_is_custom()) return false;
@@ -1111,8 +1149,6 @@ function vs_online_init_on_identity(_ok, _data)
         vs_online_probe(vs_online_init_on_probe);
     }
 }
-
-// --- connection health -----------------------------------------------------
 //
 // Tracks whether the custom server is reachable. State is global.vs_online_conn:
 //   0 = unknown, 1 = reachable, -1 = unreachable.

@@ -316,6 +316,7 @@ function vs_http_q_init()
     if (!variable_global_exists("vs_http_cur")) global.vs_http_cur = undefined;
     if (!variable_global_exists("vs_http_gen")) global.vs_http_gen = 0;
     if (!variable_global_exists("vs_http_to")) global.vs_http_to = [];
+    if (!variable_global_exists("vs_http_deferred")) global.vs_http_deferred = [];
     if (!variable_global_exists("vs_http_hold")) global.vs_http_hold = false;
     if (!variable_global_exists("vs_http_held")) global.vs_http_held = undefined;
     if (!variable_global_exists("vs_token_refresh_busy")) global.vs_token_refresh_busy = false;
@@ -442,7 +443,7 @@ function vs_http_request_ex(_url, _method, _headers, _body, _on_done, _json, _af
 {
     vs_http_q_init();
     var to = vs_http_resolve_timeout(_timeout);
-    array_push(global.vs_http_q,
+    var job =
     {
         url: _url,
         path: "",
@@ -459,7 +460,11 @@ function vs_http_request_ex(_url, _method, _headers, _body, _on_done, _json, _af
         timeout: to,
         rid: -1,
         hdr: undefined
-    });
+    };
+    if (vs_http_should_defer_for_device(job))
+        array_push(global.vs_http_deferred, job);
+    else
+        array_push(global.vs_http_q, job);
     vs_http_pump();
 }
 
@@ -467,7 +472,7 @@ function vs_http_request_path(_path, _authed, _method, _headers, _body, _on_done
 {
     vs_http_q_init();
     var to = vs_http_resolve_timeout(_timeout);
-    array_push(global.vs_http_q,
+    var job =
     {
         url: "",
         path: _path,
@@ -484,7 +489,11 @@ function vs_http_request_path(_path, _authed, _method, _headers, _body, _on_done
         timeout: to,
         rid: -1,
         hdr: undefined
-    });
+    };
+    if (vs_http_should_defer_for_device(job))
+        array_push(global.vs_http_deferred, job);
+    else
+        array_push(global.vs_http_q, job);
     vs_http_pump();
 }
 
@@ -509,6 +518,61 @@ function vs_http_job_url(_job)
         return vs_online_abs_url(_job.path, _job.authed);
     }
     return _job.url;
+}
+
+function vs_http_job_is_oauth(_job)
+{
+    if (_job == undefined) return false;
+    if (variable_struct_exists(_job, "is_refresh") && _job.is_refresh) return true;
+    var url = vs_http_job_url(_job);
+    return string_pos("/oauth2/", url) > 0;
+}
+
+function vs_http_should_defer_for_device(_job)
+{
+    if (_job == undefined) return false;
+    if (!vs_auth_device_flow_active()) return false;
+    if (vs_http_job_is_oauth(_job) || vs_http_job_is_refresh(_job)) return false;
+    return (_job.authed == true);
+}
+
+function vs_http_flush_deferred()
+{
+    vs_http_q_init();
+    if (!variable_global_exists("vs_http_deferred") || !is_array(global.vs_http_deferred)) return;
+    if (array_length(global.vs_http_deferred) <= 0) return;
+    var i = 0;
+    repeat (array_length(global.vs_http_deferred))
+    {
+        array_push(global.vs_http_q, global.vs_http_deferred[i]);
+        i++;
+    }
+    global.vs_http_deferred = [];
+    vs_http_pump();
+}
+
+function vs_http_prioritize_oauth()
+{
+    vs_http_q_init();
+    var oauth = [];
+    var rest = [];
+    var i = 0;
+    repeat (array_length(global.vs_http_q))
+    {
+        var j = global.vs_http_q[i];
+        if (vs_http_job_is_oauth(j) || vs_http_job_is_refresh(j))
+            array_push(oauth, j);
+        else
+            array_push(rest, j);
+        i++;
+    }
+    global.vs_http_q = oauth;
+    i = 0;
+    repeat (array_length(rest))
+    {
+        array_push(global.vs_http_q, rest[i]);
+        i++;
+    }
 }
 
 function vs_http_make_refresh_job()
@@ -616,7 +680,16 @@ function vs_http_pump()
 {
     vs_http_q_init();
     if (global.vs_http_busy) return;
-    if (global.vs_http_hold) return;
+    vs_http_prioritize_oauth();
+    if (global.vs_http_hold)
+    {
+        // Score sync 429 backoff must not block OAuth device login/poll.
+        if (array_length(global.vs_http_q) == 0 || !vs_http_job_is_oauth(global.vs_http_q[0]))
+            return;
+    }
+    if (vs_auth_device_flow_active() && array_length(global.vs_http_q) > 0
+        && !vs_http_job_is_oauth(global.vs_http_q[0]) && !vs_http_job_is_refresh(global.vs_http_q[0]))
+        return;
     if (array_length(global.vs_http_q) == 0) return;
     if (vs_http_should_refresh_first(global.vs_http_q[0]))
     {
@@ -1134,8 +1207,16 @@ function vs_online_ensure_identity(_on_done)
     vs_online_ensure_identity_step();
 }
 
+function vs_online_on_session_ready()
+{
+    global.vs_identity_ok = true;
+    vs_http_flush_deferred();
+    vs_online_scores_merge_when_ready();
+}
+
 function vs_online_ensure_identity_pop(_ok, _data)
 {
+    global.vs_identity_ok = _ok;
     global.vs_identity_busy = false;
     var q = [];
     if (variable_global_exists("vs_identity_q"))
@@ -1148,6 +1229,11 @@ function vs_online_ensure_identity_pop(_ok, _data)
     {
         if (q[i] != undefined) { q[i](_ok, _data); }
         i++;
+    }
+    if (_ok)
+    {
+        vs_http_flush_deferred();
+        vs_online_scores_merge_when_ready();
     }
     if (variable_global_exists("vs_identity_q") && array_length(global.vs_identity_q) > 0 && !global.vs_identity_busy)
     {
@@ -1273,6 +1359,9 @@ function vs_online_ensure_identity_created(_ok, _data)
 
 function vs_online_drop_identity()
 {
+    global.vs_identity_ok = false;
+    vs_csm_scores_merge_invalidate();
+    if (variable_global_exists("vs_http_deferred")) global.vs_http_deferred = [];
     var cfg = vs_online_get_config();
     cfg.playerId = "";
     cfg.token = "";
