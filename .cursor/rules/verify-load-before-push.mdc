@@ -1,11 +1,11 @@
 ---
-description: Run modloader load check before any commit/push to test or main
+description: Run modloader load check before any commit/push to main
 alwaysApply: true
 ---
 
 # Verify load before push
 
-Before `git commit` or `git push` to `test` or `main` (including auto commit/push):
+Before `git commit` or `git push` to `main` (including auto commit/push):
 
 1. From the mod project root (`mods/vs-online-mod`), go **two directories up** to `modloader/`.
 2. Run `vividstasisModLoader.exe` (same folder; casing may vary).
