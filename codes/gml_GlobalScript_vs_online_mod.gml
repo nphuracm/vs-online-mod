@@ -707,8 +707,8 @@ function vs_online_reload_scores_if_imported()
     vs_online_rating_cache_apply();
 }
 
-// Called at the end of load_highscores. Custom mode skips loading
-// custom_highscore; vs_csm_scores_merge rebuilds it from the server.
+// Called at the end of load_highscores. Custom customs load from custom_highscore;
+// vs_csm_scores_merge overlays server PBs for tracked published charts.
 function vs_online_after_load_highscores()
 {
     if (variable_global_exists("vs_online_rescore_after_import") && global.vs_online_rescore_after_import)
