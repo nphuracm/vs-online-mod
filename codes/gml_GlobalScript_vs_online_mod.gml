@@ -139,16 +139,23 @@ function vs_online_config_version_current()
     return 1;
 }
 
-// 2026-08-22 00:00:00 local — configs stamped before this (or with no stamp)
+// 2026-08-22 00:00:00 UTC+8 — configs stamped before this (or with no stamp)
 // are remapped to the 8mi.tech test endpoints on first load with configVersion < 1.
+// Precomputed constant: date_second_span(date_create_datetime(2026,8,22,...)) spins
+// on boot in custom mode, so never call date_* here.
 function vs_online_config_cutoff_v1_ts()
 {
-    date_set_timezone(1);
-    var epoch = floor(date_create_datetime(1970, 1, 1, 0, 0, 0));
-    var cutoff = floor(date_create_datetime(2026, 8, 22, 0, 0, 0));
-    var ts = floor(date_second_span(epoch, cutoff));
-    date_set_timezone(0);
-    return ts;
+    return 1787328000;
+}
+
+// Config stamps only — avoid unix_timestamp() on boot (custom mode uses date_*).
+function vs_online_config_now_ts()
+{
+    if (steam_is_user_logged_on())
+    {
+        return steam_utils_get_server_real_time();
+    }
+    return vs_online_config_cutoff_v1_ts();
 }
 
 function vs_online_config_read_version(_cfg)
@@ -166,7 +173,7 @@ function vs_online_config_read_updated_at(_cfg)
 function vs_online_config_stamp_endpoints(_cfg)
 {
     _cfg.configVersion = vs_online_config_version_current();
-    _cfg.configUpdatedAt = unix_timestamp();
+    _cfg.configUpdatedAt = vs_online_config_now_ts();
 }
 
 // Returns true when any endpoint field changed.
@@ -195,7 +202,7 @@ function vs_online_config_apply_migrations(_cfg)
         _cfg.configVersion = 1;
         if (migrated || ts <= 0)
         {
-            _cfg.configUpdatedAt = unix_timestamp();
+            _cfg.configUpdatedAt = vs_online_config_now_ts();
         }
     }
     if (vs_online_host_is_site(_cfg.server) || vs_online_host_is_prod_api(_cfg.server))
@@ -220,6 +227,12 @@ function vs_online_config_apply_migrations(_cfg)
             migrated = true;
         }
         _cfg.scoreImportVersion = 1;
+    }
+    if (!variable_struct_exists(_cfg, "customHsScrubVersion") || floor(real(_cfg.customHsScrubVersion)) < 1)
+    {
+        global.vs_online_custom_hs_scrub_pending = true;
+        _cfg.customHsScrubVersion = 1;
+        migrated = true;
     }
     return migrated;
 }
@@ -246,10 +259,10 @@ function vs_online_server_vson_tag(_url)
 function vs_online_legacy_score_import_urls()
 {
     var urls = [];
+    // API hosts only — site URLs (online*.vividstasis.cn) use different vson
+    // tags and must not be used as highscore import sources.
     array_push(urls, "https://test-api.vividstasis.cn");
     array_push(urls, "https://online-api.vividstasis.cn");
-    array_push(urls, "https://online-test.vividstasis.cn");
-    array_push(urls, "https://online.vividstasis.cn");
     return urls;
 }
 
@@ -272,15 +285,16 @@ function vs_online_score_import_source_urls(_cfg, _preServer)
     var legacy = vs_online_legacy_score_import_urls();
     var i = 0;
     var ps = "";
-    repeat (array_length(legacy))
-    {
-        array_push(urls, legacy[i]);
-        i++;
-    }
+    // User's real previous API URL first — only this copy wins (dest skip).
     if (_preServer != "")
     {
         ps = vs_online_trim_url(_preServer);
-        if (!vs_online_url_list_has(urls, ps)) array_push(urls, ps);
+        if (ps != "") array_push(urls, ps);
+    }
+    repeat (array_length(legacy))
+    {
+        if (!vs_online_url_list_has(urls, legacy[i])) array_push(urls, legacy[i]);
+        i++;
     }
     return urls;
 }
@@ -675,6 +689,9 @@ function vs_online_opt_toggle_change(_v)
     else if (_v != 1 && was == 1) vs_online_apply_custom_off();
 }
 
+// After one-time import: refresh highscore path + rating only. Do not call
+// load_highscores() here — mod_setup runs before song_list exists and a failed
+// early reload leaves wrong in-memory PBs for custom charts.
 function vs_online_reload_scores_if_imported()
 {
     if (!variable_global_exists("vs_online_score_imported") || !global.vs_online_score_imported)
@@ -682,12 +699,45 @@ function vs_online_reload_scores_if_imported()
         return;
     }
     global.vs_online_score_imported = false;
+    global.vs_online_rescore_after_import = true;
     if (variable_global_exists("highscore_file"))
     {
         global.highscore_file = vs_online_highscore_file(global.highscore_file);
     }
-    try { load_highscores(); } catch (_e) { }
     vs_online_rating_cache_apply();
+}
+
+// Called at the end of load_highscores (after song_list + custom_highscore load).
+function vs_online_after_load_highscores()
+{
+    if (variable_global_exists("vs_online_rescore_after_import") && global.vs_online_rescore_after_import)
+    {
+        global.vs_online_rescore_after_import = false;
+        vs_online_rating_cache_apply();
+    }
+    if (variable_global_exists("vs_online_custom_hs_scrub_pending") && global.vs_online_custom_hs_scrub_pending)
+    {
+        global.vs_online_custom_hs_scrub_pending = false;
+        var scrubbed = vs_csm_custom_hs_scrub_phantoms();
+        if (scrubbed > 0)
+        {
+            show_debug_message("VS Online: scrubbed " + string(scrubbed) + " implausible custom PB row(s)");
+        }
+    }
+    vs_online_scores_merge_when_ready();
+}
+
+// Pull /scores/me only after check-updates finished (needsUpdate known).
+function vs_online_scores_merge_when_ready()
+{
+    if (!vs_online_is_custom() || !vs_online_is_account()) return;
+    if (!vs_csm_scores_merge_update_ready())
+    {
+        global.vs_csm_merge_pending = true;
+        return;
+    }
+    global.vs_csm_merge_pending = false;
+    vs_csm_scores_merge_start();
 }
 
 function vs_online_highscore_base(_orig)

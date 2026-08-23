@@ -1438,6 +1438,93 @@ function vs_csm_scores_merge_update_ready()
     return variable_struct_exists(global.vs_auto, "done") && global.vs_auto.done;
 }
 
+function vs_csm_merge_server_score_ok(_v)
+{
+    if (!is_real(_v) || _v != _v || _v < 0) return false;
+    if (_v > 1010000) return false;
+    return true;
+}
+
+function vs_csm_merge_server_plausible(_server, _row)
+{
+    if (!vs_csm_merge_server_score_ok(_server)) return false;
+    if (_row == undefined) return true;
+    var g = variable_struct_get(_row, "game_score");
+    if (g != undefined && is_real(g) && g > 0 && g < 5000 && _server > 500000)
+        return false;
+    return true;
+}
+
+function vs_csm_custom_hs_scrub_phantoms()
+{
+    var n = 0;
+    var changed = false;
+    var i = 0;
+    var d = 0;
+    var row = undefined;
+    var sc = 0;
+    var g = 0;
+    if (!variable_global_exists("highscores") || !variable_global_exists("song_list")) return 0;
+    repeat (array_length(global.song_list))
+    {
+        if (variable_struct_exists(global.song_list[i], "is_custom"))
+        {
+            if (i < array_length(global.highscores.normal))
+            {
+                d = 0;
+                repeat (5)
+                {
+                    if (d < array_length(global.highscores.normal[i]))
+                    {
+                        row = global.highscores.normal[i][d];
+                        if (row != undefined)
+                        {
+                            sc = vs_csm_row_score(row);
+                            g = variable_struct_get(row, "game_score");
+                            if (!vs_csm_merge_server_score_ok(sc)
+                                || (is_real(g) && g > 0 && g < 5000 && sc > 500000))
+                            {
+                                variable_struct_set(row, "score", 0);
+                                changed = true;
+                                n++;
+                            }
+                        }
+                    }
+                    d++;
+                }
+            }
+        }
+        i++;
+    }
+    if (variable_global_exists("shatter_list"))
+    {
+        i = 0;
+        repeat (array_length(global.shatter_list))
+        {
+            if (variable_struct_exists(global.shatter_list[i], "is_custom")
+                && i < array_length(global.highscores.shatter))
+            {
+                row = global.highscores.shatter[i];
+                if (row != undefined)
+                {
+                    sc = vs_csm_row_score(row);
+                    g = variable_struct_get(row, "game_score");
+                    if (!vs_csm_merge_server_score_ok(sc)
+                        || (is_real(g) && g > 0 && g < 5000 && sc > 500000))
+                    {
+                        variable_struct_set(row, "score", 0);
+                        changed = true;
+                        n++;
+                    }
+                }
+            }
+            i++;
+        }
+    }
+    if (changed) save_highscores();
+    return n;
+}
+
 function vs_csm_scores_merge_start()
 {
     if (!vs_online_is_custom() || !vs_online_is_account()) return;
@@ -1562,8 +1649,11 @@ function vs_csm_scores_merge_apply(_job, _server)
     }
     if (row == undefined) return;
 
+    if (!vs_csm_merge_server_plausible(_server, row)) return;
+
     var cur = vs_csm_row_score(row);
-    if (cur == _server) return;
+    // Only pull when server PB beats local — never downgrade or overwrite with junk.
+    if (_server <= cur) return;
 
     variable_struct_set(row, "score", _server);
     if (at != undefined) variable_struct_set(at, "score", _server);

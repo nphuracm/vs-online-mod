@@ -1306,7 +1306,7 @@
     {
         "Entry": "gml_GlobalScript_load_highscores",
         "Function": "load_highscores",
-        "Value": "vs_csm_scores_merge_start();",
+        "Value": "vs_online_after_load_highscores();",
         "Type": 3
     },
     {
