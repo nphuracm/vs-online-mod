@@ -18,9 +18,11 @@
 //
 // Config file: <game save dir>/vsonline   (JSON, no extension)
 // {
-//   "server": "https://test-api.vividstasis.cn", // REST / API base URL
-//   "frontend": "https://online-test.vividstasis.cn",   // device-flow / account website
-//   "ws": "wss://test-api.vividstasis.cn",       // optional lobby WS (derived from server if omitted)
+//   "server": "https://test-api.8mi.tech", // REST / API base URL
+//   "frontend": "https://online-test.8mi.tech",   // device-flow / account website
+//   "ws": "wss://test-api.8mi.tech",       // optional lobby WS (derived from server if omitted)
+//   "configVersion": 1,                     // endpoint migration schema (mod-managed)
+//   "configUpdatedAt": 1755792000,          // unix seconds when endpoints last changed
 //   "playerId": "...",                        // filled in by M2 (identity)
 //   "token": "...",                           // bearer token
 //   "refresh_token": "...",                   // device-flow refresh token
@@ -121,12 +123,91 @@ function vs_online_config_path()
 
 function vs_online_default_server()
 {
-    return "https://test-api.vividstasis.cn";
+    return "https://test-api.8mi.tech";
 }
 
 function vs_online_default_frontend()
 {
-    return "https://online-test.vividstasis.cn";
+    return "https://online-test.8mi.tech";
+}
+
+// Bump when endpoint migrations change. vs_online_config_apply_migrations() runs
+// any step where cfg.configVersion < target.
+function vs_online_config_version_current()
+{
+    return 1;
+}
+
+// 2026-08-22 00:00:00 local — configs stamped before this (or with no stamp)
+// are remapped to the 8mi.tech test endpoints on first load with configVersion < 1.
+function vs_online_config_cutoff_v1_ts()
+{
+    date_set_timezone(1);
+    var epoch = floor(date_create_datetime(1970, 1, 1, 0, 0, 0));
+    var cutoff = floor(date_create_datetime(2026, 8, 22, 0, 0, 0));
+    var ts = floor(date_second_span(epoch, cutoff));
+    date_set_timezone(0);
+    return ts;
+}
+
+function vs_online_config_read_version(_cfg)
+{
+    if (!variable_struct_exists(_cfg, "configVersion")) return 0;
+    return max(0, floor(real(_cfg.configVersion)));
+}
+
+function vs_online_config_read_updated_at(_cfg)
+{
+    if (!variable_struct_exists(_cfg, "configUpdatedAt")) return 0;
+    return floor(real(_cfg.configUpdatedAt));
+}
+
+function vs_online_config_stamp_endpoints(_cfg)
+{
+    _cfg.configVersion = vs_online_config_version_current();
+    _cfg.configUpdatedAt = unix_timestamp();
+}
+
+// Returns true when any endpoint field changed.
+function vs_online_config_apply_migrations(_cfg)
+{
+    var migrated = false;
+    var ver = vs_online_config_read_version(_cfg);
+    if (ver < 1)
+    {
+        var ts = vs_online_config_read_updated_at(_cfg);
+        if (ts <= 0 || ts < vs_online_config_cutoff_v1_ts())
+        {
+            _cfg.server = vs_online_default_server();
+            _cfg.frontend = vs_online_default_frontend();
+            if (variable_struct_exists(_cfg, "ws") && _cfg.ws != "")
+            {
+                _cfg.ws = "";
+            }
+            migrated = true;
+        }
+        _cfg.configVersion = 1;
+        if (migrated || ts <= 0)
+        {
+            _cfg.configUpdatedAt = unix_timestamp();
+        }
+    }
+    if (vs_online_host_is_site(_cfg.server) || vs_online_host_is_prod_api(_cfg.server))
+    {
+        _cfg.server = vs_online_default_server();
+        migrated = true;
+    }
+    if (variable_struct_exists(_cfg, "ws") && _cfg.ws != "" && (vs_online_host_is_site(_cfg.ws) || vs_online_host_is_prod_api(_cfg.ws)))
+    {
+        _cfg.ws = "";
+        migrated = true;
+    }
+    if (vs_online_host_is_prod_site(_cfg.frontend))
+    {
+        _cfg.frontend = vs_online_default_frontend();
+        migrated = true;
+    }
+    return migrated;
 }
 
 function vs_online_trim_url(_s)
@@ -208,24 +289,14 @@ function vs_online_get_config()
     }
     cfg.server = vs_online_trim_url(cfg.server);
     cfg.frontend = vs_online_trim_url(cfg.frontend);
-    var migrated = false;
-    if (vs_online_host_is_site(cfg.server) || vs_online_host_is_prod_api(cfg.server))
+    var ver_before = vs_online_config_read_version(cfg);
+    var migrated = vs_online_config_apply_migrations(cfg);
+    if (!parsed_ok)
     {
-        cfg.server = vs_online_default_server();
-        migrated = true;
-    }
-    if (variable_struct_exists(cfg, "ws") && cfg.ws != "" && (vs_online_host_is_site(cfg.ws) || vs_online_host_is_prod_api(cfg.ws)))
-    {
-        cfg.ws = "";
-        migrated = true;
-    }
-    if (vs_online_host_is_prod_site(cfg.frontend))
-    {
-        cfg.frontend = vs_online_default_frontend();
-        migrated = true;
+        vs_online_config_stamp_endpoints(cfg);
     }
     global.vs_online_config = cfg;
-    if (!parsed_ok || migrated)
+    if (!parsed_ok || migrated || ver_before < vs_online_config_version_current())
     {
         vs_online_config_write(cfg);
     }
@@ -427,8 +498,18 @@ function vs_online_highscore_base(_orig)
     return s;
 }
 
+function vs_online_mode_switch_disconnect()
+{
+  // Custom WS only — never call on Steam lobby (no ws). Closes relay + queue state.
+  var ws = vs_ws_state();
+  if (ws.state != 0)
+    vs_lobby_reset();
+}
+
 function vs_online_apply_custom_on()
 {
+    vs_online_mode_switch_disconnect();
+    vs_online_lb_q_reset();
     // Keep Steam rating so toggling back does not show 0.000 / wrong class.
     // Flag is already Custom here — write the steam key explicitly.
     if (variable_global_exists("rscore") && vs_online_rscore_ok(global.rscore))
@@ -447,6 +528,8 @@ function vs_online_apply_custom_on()
 
 function vs_online_apply_custom_off()
 {
+    vs_online_mode_switch_disconnect();
+    vs_online_lb_q_reset();
     // Flag is already Steam here — persist the custom rating under the server key
     // before swapping the displayed rscore back.
     if (variable_global_exists("rscore") && vs_online_rscore_ok(global.rscore))
