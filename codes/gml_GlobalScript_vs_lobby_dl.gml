@@ -151,6 +151,23 @@ function vs_lobby_dl_unready()
     }
 }
 
+// Restore Ready after a finished Update/download. Check-for-update unreadies
+// the room; without this, Start stays dead until everyone toggles Ready again.
+function vs_lobby_dl_reready()
+{
+    if (!vs_online_is_custom()) return;
+    if (vs_lobby_local_need_dl()) return;
+    if (!instance_exists(obj_multiplayer_lobby)) return;
+    with (obj_multiplayer_lobby)
+    {
+        if (isReady) return;
+        isReady = true;
+        send_packet(SendPlayerInfoPacket);
+        send_packet(SendReadyPacket, true);
+        vs_lobby_log("dl reready after chart ok");
+    }
+}
+
 function vs_lobby_dl_check_retry()
 {
     vs_lobby_dl_st().retryWait = false;
@@ -483,14 +500,21 @@ function vs_lobby_dl_on_done(_ok)
         return;
     }
     vs_localcharts_refresh();
-    vs_lobby_resolve_queued_songs();
+    // song_list rebuild invalidates queue songId — restamp chart_id so bind
+    // finds the new index instead of leaving local_missing / Start blocked.
+    if (vs_lobby_has_queued_song() && string(st.chartId) != "")
+        vs_lobby_queue_apply_chart_id(o_st_handle.songQueue[0], st.chartId);
+    else
+        vs_lobby_resolve_queued_songs();
     st.need_upd = false;
-    st.checkedId = "";
+    // Mark this chart current. Clearing checkedId + arm_check right after a
+    // successful Update can false-positive need_upd again and block Start.
+    st.checkedId = string(st.chartId);
     send_packet(SendPlayerInfoPacket);
     vs_lobby_log("dl ok chart=" + st.chartId + " songId=" + string(vs_online_song_id_from_chart(st.chartId)));
     vs_lobby_dl_close();
     play_se(sfx_songsel_beginsong);
-    vs_lobby_dl_arm_check();
+    vs_lobby_dl_reready();
 }
 
 function vs_lobby_dl_step()
