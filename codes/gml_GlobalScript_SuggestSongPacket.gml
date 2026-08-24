@@ -1,4 +1,4 @@
-function SuggestSongPacket(arg0) : BasePacket(arg0, false, 3, 1) constructor
+function SuggestSongPacket(arg0) : BasePacket(arg0, false, 3, buffer_grow) constructor
 {
     static write = function(arg0)
     {

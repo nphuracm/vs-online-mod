@@ -71,22 +71,26 @@ function vs_lobby_has_code()
         && string(o_st_handle.lobbyCode) != "";
 }
 
+function vs_online_selected_chart_id(_song)
+{
+    if (_song == undefined || !is_struct(_song)) return "";
+    if (variable_struct_exists(_song, "chart_id"))
+    {
+        var cid = string(_song.chart_id);
+        if (cid != "" && cid != "generic") return cid;
+    }
+    var folder = vs_localcharts_folder_name(struct_get_fallback(_song, "chart_path", ""));
+    if (folder != "") return folder;
+    return "";
+}
+
 function vs_online_song_id_from_chart(_chart)
 {
     if (_chart == undefined || _chart == "") return -1;
-    if (!variable_global_exists("song_list")) return -1;
-    var want = string(_chart);
-    var i = 0;
-    repeat (array_length(global.song_list))
-    {
-        var s = global.song_list[i];
-        if (s != undefined && variable_struct_exists(s, "chart_id") && string(s.chart_id) == want)
-        {
-            return i;
-        }
-        i++;
-    }
-    return vs_localcharts_song_id_in_list(want);
+    // Case-insensitive chart_id / folder match (same rules as CSM local load).
+    var idx = vs_csm_song_index(_chart);
+    if (idx >= 0) return idx;
+    return vs_localcharts_song_id_in_list(string(_chart));
 }
 
 function vs_lobby_bind_queue_song_id(_s)
@@ -95,7 +99,16 @@ function vs_lobby_bind_queue_song_id(_s)
     var cid = vs_online_queue_chart_id(_s);
     if (cid != "") _s.chart_id = cid;
     var sid = variable_struct_exists(_s, "songId") ? _s.songId : -1;
-    if (vs_online_song_from_id(sid) != undefined) return true;
+    var song = vs_online_song_from_id(sid);
+    if (song != undefined)
+    {
+        if (!variable_struct_exists(_s, "chart_id") || string(_s.chart_id) == "")
+        {
+            var sc = vs_online_selected_chart_id(song);
+            if (sc != "") _s.chart_id = sc;
+        }
+        return true;
+    }
     if (cid == "") return false;
     sid = vs_online_song_id_from_chart(cid);
     if (sid >= 0)
@@ -268,14 +281,19 @@ function vs_online_song_from_id(_songId)
     if (!is_real(sid) || sid < 0) return undefined;
     sid = floor(sid);
     var n = array_length(global.song_list);
-    if (sid < n && global.song_list[sid] != undefined)
-        return global.song_list[sid];
+    if (sid < n)
+    {
+        var at = global.song_list[sid];
+        // song_list holes are 0 / undefined — never treat as a song struct.
+        if (at != undefined && at != 0 && is_struct(at)) return at;
+    }
     // song_id field can disagree with array index after list rebuilds.
     var i = 0;
     repeat (n)
     {
         var s = global.song_list[i];
-        if (s != undefined && variable_struct_exists(s, "song_id")
+        if (s != undefined && s != 0 && is_struct(s)
+            && variable_struct_exists(s, "song_id")
             && is_real(s.song_id) && floor(s.song_id) == sid)
             return s;
         i++;
@@ -303,8 +321,13 @@ function vs_online_missing_song(_cid)
     var nm = vs_chartmeta_get(cid);
     if (nm == "")
     {
-        var meta = vs_chartmeta_slot();
-        nm = (meta.pending == cid) ? "Looking up..." : "Missing chart";
+        // Empty chart_id must not match pending=="" (that falsely showed Looking up).
+        if (cid == "") nm = "Missing chart";
+        else
+        {
+            var meta = vs_chartmeta_slot();
+            nm = (meta.pending == cid) ? "Looking up..." : "Missing chart";
+        }
     }
     var artist = vs_chartmeta_artist(cid);
     return { name: nm, formatted_name: nm, artist: artist, chart_id: cid, is_missing: true };
@@ -485,18 +508,14 @@ function vs_chartmeta_finish(_ok)
 
 function vs_online_chart_id_of_song(_songId)
 {
-    var s = vs_online_song_from_id(_songId);
-    if (s == undefined || !variable_struct_exists(s, "chart_id") || s.chart_id == undefined)
-    {
-        return "";
-    }
-    return string(s.chart_id);
+    return vs_online_selected_chart_id(vs_online_song_from_id(_songId));
 }
 
 function vs_online_queue_chart_id(_s)
 {
     if (_s == undefined) return "";
-    if (variable_struct_exists(_s, "chart_id") && string(_s.chart_id) != "")
+    if (variable_struct_exists(_s, "chart_id") && string(_s.chart_id) != ""
+        && string(_s.chart_id) != "generic")
     {
         return string(_s.chart_id);
     }

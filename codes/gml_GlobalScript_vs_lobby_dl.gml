@@ -308,7 +308,15 @@ function vs_lobby_dl_prompt_ex(_ask)
         return true;
     }
     if (!vs_lobby_local_need_dl()) return false;
-    if (st.open && st.ask && (cid == "" || string(st.chartId) == string(cid)))
+    // Can't download / look up without a chart id — keep Ready blocked but
+    // don't open the Download dialog that ends in "no chart id".
+    // Ignore leftover st.chartId from a previous queue entry.
+    if (cid == "")
+    {
+        vs_lobby_log("dl skip prompt empty chart_id");
+        return true;
+    }
+    if (st.open && st.ask && string(st.chartId) == string(cid))
     {
         if (!_ask) vs_lobby_dl_accept();
         return true;
@@ -666,7 +674,9 @@ function vs_lobby_dl_menu_find(_acts, _cb)
 function vs_lobby_dl_menu_apply(_acts)
 {
     if (_acts == undefined || !is_array(_acts)) return;
-    var want = vs_online_is_custom() && (vs_lobby_local_need_dl() || (vs_lobby_dl_open() && !vs_lobby_dl_st().wait));
+    var cid = vs_lobby_queued_chart_id();
+    var want = vs_online_is_custom() && cid != ""
+        && (vs_lobby_local_need_dl() || (vs_lobby_dl_open() && !vs_lobby_dl_st().wait));
     var have = vs_lobby_dl_menu_find(_acts, "downloadchart");
     var lab = vs_lobby_local_missing() ? "Download" : "Update";
     if (want)
