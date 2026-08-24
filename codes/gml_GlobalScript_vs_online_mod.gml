@@ -21,15 +21,14 @@
 //   "server": "https://test-api.8mi.tech", // REST / API base URL
 //   "frontend": "https://online-test.8mi.tech",   // device-flow / account website
 //   "ws": "wss://test-api.8mi.tech",       // optional lobby WS (derived from server if omitted)
-//   "configVersion": 1,                     // endpoint migration schema (mod-managed)
-//   "configUpdatedAt": 1755792000,          // unix seconds when endpoints last changed
-//   "scoreImportVersion": 1,                // one-time local score import schema (mod-managed)
 //   "playerId": "...",                        // filled in by M2 (identity)
 //   "token": "...",                           // bearer token
 //   "refresh_token": "...",                   // device-flow refresh token
 //   "name": "...",
 //   "avatar": "..."
 // }
+// Endpoint / local-score migration is handled by the external save migrator,
+// not the mod. Highscore files stay isolated via vs_online_server_vson_tag().
 // ============================================================================
 
 // UTF-8 bytes → GML Unicode. chr(byte) on UTF-8 makes Chinese Windows treat
@@ -132,121 +131,6 @@ function vs_online_default_frontend()
     return "https://online-test.8mi.tech";
 }
 
-// Bump when endpoint migrations change. vs_online_config_apply_migrations() runs
-// any step where cfg.configVersion < target.
-function vs_online_config_version_current()
-{
-    return 1;
-}
-
-// 2026-08-22 00:00:00 UTC+8 — configs stamped before this (or with no stamp)
-// are remapped to the 8mi.tech test endpoints on first load with configVersion < 1.
-// Precomputed constant: date_second_span(date_create_datetime(2026,8,22,...)) spins
-// on boot in custom mode, so never call date_* here.
-function vs_online_config_cutoff_v1_ts()
-{
-    return 1787328000;
-}
-
-// Config stamps only — avoid unix_timestamp() on boot (custom mode uses date_*).
-function vs_online_config_now_ts()
-{
-    if (steam_is_user_logged_on())
-    {
-        return steam_utils_get_server_real_time();
-    }
-    return vs_online_config_cutoff_v1_ts();
-}
-
-function vs_online_config_read_version(_cfg)
-{
-    if (!variable_struct_exists(_cfg, "configVersion")) return 0;
-    return max(0, floor(real(_cfg.configVersion)));
-}
-
-function vs_online_config_read_updated_at(_cfg)
-{
-    if (!variable_struct_exists(_cfg, "configUpdatedAt")) return 0;
-    return floor(real(_cfg.configUpdatedAt));
-}
-
-function vs_online_config_stamp_endpoints(_cfg)
-{
-    _cfg.configVersion = vs_online_config_version_current();
-    _cfg.configUpdatedAt = vs_online_config_now_ts();
-}
-
-// Returns true when any endpoint field changed.
-function vs_online_config_apply_migrations(_cfg)
-{
-    var migrated = false;
-    var preServer = "";
-    if (variable_struct_exists(_cfg, "server") && _cfg.server != "")
-    {
-        preServer = vs_online_trim_url(_cfg.server);
-    }
-    var ver = vs_online_config_read_version(_cfg);
-    if (ver < 1)
-    {
-        var ts = vs_online_config_read_updated_at(_cfg);
-        if (ts <= 0 || ts < vs_online_config_cutoff_v1_ts())
-        {
-            _cfg.server = vs_online_default_server();
-            _cfg.frontend = vs_online_default_frontend();
-            if (variable_struct_exists(_cfg, "ws") && _cfg.ws != "")
-            {
-                _cfg.ws = "";
-            }
-            migrated = true;
-        }
-        _cfg.configVersion = 1;
-        if (migrated || ts <= 0)
-        {
-            _cfg.configUpdatedAt = vs_online_config_now_ts();
-        }
-    }
-    if (vs_online_host_is_site(_cfg.server) || vs_online_host_is_prod_api(_cfg.server))
-    {
-        _cfg.server = vs_online_default_server();
-        migrated = true;
-    }
-    if (variable_struct_exists(_cfg, "ws") && _cfg.ws != "" && (vs_online_host_is_site(_cfg.ws) || vs_online_host_is_prod_api(_cfg.ws)))
-    {
-        _cfg.ws = "";
-        migrated = true;
-    }
-    if (vs_online_host_is_prod_site(_cfg.frontend))
-    {
-        _cfg.frontend = vs_online_default_frontend();
-        migrated = true;
-    }
-    if (vs_online_host_is_test_vivid_api(_cfg.server))
-    {
-        _cfg.server = vs_online_default_server();
-        migrated = true;
-    }
-    if (vs_online_host_is_test_vivid_site(_cfg.frontend))
-    {
-        _cfg.frontend = vs_online_default_frontend();
-        migrated = true;
-    }
-    if (!variable_struct_exists(_cfg, "scoreImportVersion") || floor(real(_cfg.scoreImportVersion)) < 1)
-    {
-        if (vs_online_score_import_v1(_cfg, preServer))
-        {
-            migrated = true;
-        }
-        _cfg.scoreImportVersion = 1;
-    }
-    if (!variable_struct_exists(_cfg, "customHsScrubVersion") || floor(real(_cfg.customHsScrubVersion)) < 1)
-    {
-        global.vs_online_custom_hs_scrub_pending = true;
-        _cfg.customHsScrubVersion = 1;
-        migrated = true;
-    }
-    return migrated;
-}
-
 function vs_online_trim_url(_s)
 {
     var s = string(_s);
@@ -266,168 +150,14 @@ function vs_online_server_vson_tag(_url)
     return "vson" + string_copy(sha1_string_utf8(vs_online_trim_url(_url)), 1, 8);
 }
 
-function vs_online_legacy_score_import_urls()
+// One-shot: scrub implausible custom PB rows once per install.
+// Returns true when the config field was newly stamped (caller should write).
+function vs_online_config_apply_scrub_flag(_cfg)
 {
-    var urls = [];
-    // API hosts only — site URLs (online*.vividstasis.cn) use different vson
-    // tags and must not be used as highscore import sources.
-    array_push(urls, "https://test-api.vividstasis.cn");
-    array_push(urls, "https://online-api.vividstasis.cn");
-    return urls;
-}
-
-function vs_online_url_list_has(_urls, _url)
-{
-    var u = vs_online_trim_url(_url);
-    var i = 0;
-    if (u == "") return false;
-    repeat (array_length(_urls))
+    if (!variable_struct_exists(_cfg, "customHsScrubVersion") || floor(real(_cfg.customHsScrubVersion)) < 1)
     {
-        if (vs_online_trim_url(_urls[i]) == u) return true;
-        i++;
-    }
-    return false;
-}
-
-function vs_online_score_import_source_urls(_cfg, _preServer)
-{
-    var urls = [];
-    var legacy = vs_online_legacy_score_import_urls();
-    var i = 0;
-    var ps = "";
-    // User's real previous API URL first — only this copy wins (dest skip).
-    if (_preServer != "")
-    {
-        ps = vs_online_trim_url(_preServer);
-        if (ps != "") array_push(urls, ps);
-    }
-    repeat (array_length(legacy))
-    {
-        if (!vs_online_url_list_has(urls, legacy[i])) array_push(urls, legacy[i]);
-        i++;
-    }
-    return urls;
-}
-
-function vs_online_score_import_copy_file(_src, _dst)
-{
-    var ok = false;
-    if (file_exists(_src) == false) return false;
-    if (file_exists(_dst)) return false;
-    ok = file_copy(_src, _dst);
-    return ok;
-}
-
-function vs_online_score_import_rating_key(_oldTag, _newTag)
-{
-    var moved = false;
-    var oldV = 0;
-    var newV = 0;
-    var idx = 1;
-    var pf = "";
-    var useOld = false;
-    if (_oldTag == _newTag) return moved;
-    ini_open("custom_profile");
-    oldV = ini_read_real("vsonline_rating", _oldTag, 0);
-    newV = ini_read_real("vsonline_rating", _newTag, 0);
-    useOld = false;
-    if (vs_online_rscore_ok(oldV) && oldV > 0)
-    {
-        useOld = true;
-        if (vs_online_rscore_ok(newV) && newV > 0 && oldV <= newV) useOld = false;
-    }
-    if (useOld)
-    {
-        ini_write_real("vsonline_rating", _newTag, oldV);
-        moved = true;
-    }
-    ini_close();
-    repeat (8)
-    {
-        pf = "profile" + string(idx) + "/profile";
-        if (file_exists(pf))
-        {
-            ini_open(pf);
-            oldV = ini_read_real("profile", "ratinglast_" + _oldTag, 0);
-            newV = ini_read_real("profile", "ratinglast_" + _newTag, 0);
-            useOld = false;
-            if (vs_online_rscore_ok(oldV) && oldV > 0)
-            {
-                useOld = true;
-                if (vs_online_rscore_ok(newV) && newV > 0 && oldV <= newV) useOld = false;
-            }
-            if (useOld)
-            {
-                ini_write_real("profile", "ratinglast_" + _newTag, oldV);
-                moved = true;
-            }
-            ini_close();
-        }
-        idx++;
-    }
-    return moved;
-}
-
-// One-time import: copy legacy _vson* highscore tables and rating cache keys
-// onto the current server tag. Skips when the dest file already exists.
-function vs_online_score_import_v1(_cfg, _preServer)
-{
-    var server = vs_online_default_server();
-    var newTag = "";
-    var legacy = [];
-    var stems = [];
-    var dirs = [];
-    var copied = 0;
-    var rated = 0;
-    var li = 0;
-    var di = 1;
-    var oldTag = "";
-    var d = 0;
-    var stem = 0;
-    var base = "";
-    var src = "";
-    var dst = "";
-    if (variable_struct_exists(_cfg, "server") && _cfg.server != "")
-    {
-        server = vs_online_trim_url(_cfg.server);
-    }
-    newTag = vs_online_server_vson_tag(server);
-    legacy = vs_online_score_import_source_urls(_cfg, _preServer);
-    array_push(stems, "highscore_table");
-    array_push(stems, "highscore_table_dev");
-    array_push(dirs, "");
-    repeat (8)
-    {
-        array_push(dirs, "profile" + string(di) + "/");
-        di++;
-    }
-    repeat (array_length(legacy))
-    {
-        oldTag = vs_online_server_vson_tag(legacy[li]);
-        if (oldTag != newTag)
-        {
-            d = 0;
-            repeat (array_length(dirs))
-            {
-                stem = 0;
-                repeat (array_length(stems))
-                {
-                    base = dirs[d] + stems[stem];
-                    src = base + "_" + oldTag;
-                    dst = base + "_" + newTag;
-                    if (vs_online_score_import_copy_file(src, dst)) copied++;
-                    stem++;
-                }
-                d++;
-            }
-            if (vs_online_score_import_rating_key(oldTag, newTag)) rated++;
-        }
-        li++;
-    }
-    if (copied > 0 || rated > 0)
-    {
-        show_debug_message("VS Online: score import v1 copied=" + string(copied) + " ratingKeys=" + string(rated) + " -> " + newTag);
-        global.vs_online_score_imported = true;
+        global.vs_online_custom_hs_scrub_pending = true;
+        _cfg.customHsScrubVersion = 1;
         return true;
     }
     return false;
@@ -498,61 +228,18 @@ function vs_online_get_config()
     }
     cfg.server = vs_online_trim_url(cfg.server);
     cfg.frontend = vs_online_trim_url(cfg.frontend);
-    var ver_before = vs_online_config_read_version(cfg);
-    var migrated = vs_online_config_apply_migrations(cfg);
-    if (!parsed_ok)
+    if (vs_online_endpoints_mismatch(cfg))
     {
-        vs_online_config_stamp_endpoints(cfg);
+        show_debug_message("VS Online: vsonline server/frontend mismatch — api="
+            + cfg.server + " site=" + cfg.frontend);
     }
+    var scrubbed = vs_online_config_apply_scrub_flag(cfg);
     global.vs_online_config = cfg;
-    if (!parsed_ok || migrated || ver_before < vs_online_config_version_current())
+    if (!parsed_ok || scrubbed)
     {
         vs_online_config_write(cfg);
     }
     return cfg;
-}
-
-function vs_online_url_host(_url)
-{
-    var s = string_lower(vs_online_trim_url(_url));
-    var cut = string_pos("://", s);
-    if (cut > 0)
-    {
-        s = string_copy(s, cut + 3, string_length(s));
-    }
-    var slash = string_pos("/", s);
-    if (slash > 0)
-    {
-        s = string_copy(s, 1, slash - 1);
-    }
-    return s;
-}
-
-// online.vividstasis.cn is the account site, not the API. Old defaults
-// pointed server/ws there; remap those to the API default.
-function vs_online_host_is_site(_url)
-{
-    return (vs_online_url_host(_url) == "online.vividstasis.cn");
-}
-
-function vs_online_host_is_prod_api(_url)
-{
-    return (vs_online_url_host(_url) == "online-api.vividstasis.cn");
-}
-
-function vs_online_host_is_prod_site(_url)
-{
-    return (vs_online_url_host(_url) == "online.vividstasis.cn");
-}
-
-function vs_online_host_is_test_vivid_api(_url)
-{
-    return (vs_online_url_host(_url) == "test-api.vividstasis.cn");
-}
-
-function vs_online_host_is_test_vivid_site(_url)
-{
-    return (vs_online_url_host(_url) == "online-test.vividstasis.cn");
 }
 
 function vs_online_server_url()
@@ -575,6 +262,47 @@ function vs_online_endpoint_label()
 function vs_online_frontend_url()
 {
     return vs_online_get_config().frontend;
+}
+
+function vs_online_url_host(_url)
+{
+    var s = string_lower(vs_online_trim_url(_url));
+    var cut = string_pos("://", s);
+    if (cut > 0) s = string_copy(s, cut + 3, string_length(s));
+    var slash = string_pos("/", s);
+    if (slash > 0) s = string_copy(s, 1, slash - 1);
+    return s;
+}
+
+// Device-flow URIs from the API must match vsonline.frontend; ignore stale hosts.
+function vs_online_uri_matches_frontend(_uri)
+{
+    if (_uri == undefined || _uri == "") return false;
+    var fh = vs_online_url_host(vs_online_frontend_url());
+    var uh = vs_online_url_host(_uri);
+    return (fh != "" && uh == fh);
+}
+
+function vs_online_pick_device_uri(_fromApi, _fallback)
+{
+    if (_fromApi != undefined && _fromApi != "" && vs_online_uri_matches_frontend(_fromApi))
+        return string(_fromApi);
+    if (_fallback != undefined && _fallback != "") return string(_fallback);
+    return vs_online_device_page_url("");
+}
+
+function vs_online_endpoints_mismatch(_cfg)
+{
+    var sh = vs_online_url_host(_cfg.server);
+    var fh = vs_online_url_host(_cfg.frontend);
+    if (sh == "" || fh == "") return false;
+    var sBase = sh;
+    var fBase = fh;
+    if (string_pos("test-api.", sh) == 1) sBase = string_copy(sh, 10, string_length(sh));
+    else if (string_pos("online-api.", sh) == 1) sBase = string_copy(sh, 12, string_length(sh));
+    if (string_pos("online-test.", fh) == 1) fBase = string_copy(fh, 12, string_length(fh));
+    else if (string_pos("online.", fh) == 1) fBase = string_copy(fh, 8, string_length(fh));
+    return (sBase != fBase);
 }
 
 function vs_online_preview_auto()
@@ -709,33 +437,10 @@ function vs_online_opt_toggle_change(_v)
     else if (_v != 1 && was == 1) vs_online_apply_custom_off();
 }
 
-// After one-time import: refresh highscore path + rating only. Do not call
-// load_highscores() here — mod_setup runs before song_list exists and a failed
-// early reload leaves wrong in-memory PBs for custom charts.
-function vs_online_reload_scores_if_imported()
-{
-    if (!variable_global_exists("vs_online_score_imported") || !global.vs_online_score_imported)
-    {
-        return;
-    }
-    global.vs_online_score_imported = false;
-    global.vs_online_rescore_after_import = true;
-    if (variable_global_exists("highscore_file"))
-    {
-        global.highscore_file = vs_online_highscore_file(global.highscore_file);
-    }
-    vs_online_rating_cache_apply();
-}
-
 // Called at the end of load_highscores. Custom customs load from custom_highscore;
 // vs_csm_scores_merge overlays server PBs for tracked published charts.
 function vs_online_after_load_highscores()
 {
-    if (variable_global_exists("vs_online_rescore_after_import") && global.vs_online_rescore_after_import)
-    {
-        global.vs_online_rescore_after_import = false;
-        vs_online_rating_cache_apply();
-    }
     if (!vs_online_is_custom()
         && variable_global_exists("vs_online_custom_hs_scrub_pending")
         && global.vs_online_custom_hs_scrub_pending)
@@ -795,7 +500,6 @@ function vs_online_apply_custom_on()
         vs_online_rating_cache_write_key("steam", global.rscore);
     vs_csm_scores_merge_invalidate();
     vs_online_get_config();
-    vs_online_reload_scores_if_imported();
     if (variable_global_exists("highscore_file"))
         global.highscore_file = vs_online_highscore_file(global.highscore_file);
     // Hot-switch must reload the server-suffixed table; otherwise PBs stay on
@@ -1123,7 +827,6 @@ function vs_online_init()
     vs_ws_start_listener();
     if (vs_online_is_custom())
     {
-        vs_online_reload_scores_if_imported();
         vs_online_rating_cache_apply();
         vs_online_ensure_identity(vs_online_init_on_identity);
     }

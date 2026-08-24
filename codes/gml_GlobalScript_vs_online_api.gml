@@ -1232,6 +1232,12 @@ function vs_online_on_session_ready()
 {
     global.vs_identity_ok = true;
     vs_http_flush_deferred();
+    vs_csm_scores_merge_invalidate();
+    if (vs_online_is_account())
+    {
+        vs_localcharts_auto_check();
+        vs_online_rating_refresh();
+    }
     vs_online_scores_merge_when_ready();
 }
 

@@ -1399,7 +1399,7 @@ function vs_csm_hs_store_combo(_id, _diff, _combo)
 
 function vs_csm_hs_empty_row()
 {
-    return { score: 0, game_score: 0, max_combo: 0, lamp: UnknownEnum.Value_0, game_perc: 0 };
+    return { score: 0, game_score: 0, max_combo: 0, lamp: 0, game_perc: 0 };
 }
 
 // custom_highscore: local/WIP charts persist here; tracked published charts also
@@ -1418,7 +1418,7 @@ function vs_csm_custom_hs_write_row_ini(_sec, _diff, _row)
     ini_write_real(_sec, _diff, vs_csm_row_score(_row));
     ini_write_real(_sec, _diff + "_GAME", real(struct_get_fallback(_row, "game_score", 0)));
     ini_write_real(_sec, _diff + "_MAXCOMBO", real(struct_get_fallback(_row, "max_combo", 0)));
-    ini_write_real(_sec, _diff + "_COMBO", real(struct_get_fallback(_row, "lamp", UnknownEnum.Value_0)));
+    ini_write_real(_sec, _diff + "_COMBO", real(struct_get_fallback(_row, "lamp", 0)));
     ini_write_real(_sec, _diff + "_GAMEPERC", real(struct_get_fallback(_row, "game_perc", 0)));
 }
 
@@ -1598,9 +1598,11 @@ function vs_csm_scores_merge_lamp_from_clear(_ct)
 {
     if (!is_real(_ct)) return undefined;
     var c = floor(_ct);
-    if (c >= 2) return UnknownEnum.Value_2;
-    if (c >= 1) return UnknownEnum.Value_1;
-    return UnknownEnum.Value_0;
+    // Lamp / _COMBO: 0=none, 1=full combo, 2=critical — use reals; UnknownEnum
+    // is not available on oCoroutineManager during HTTP async callbacks.
+    if (c >= 2) return 2;
+    if (c >= 1) return 1;
+    return 0;
 }
 
 function vs_csm_scores_merge_should_legacy(_status)
@@ -1923,8 +1925,19 @@ function vs_csm_scores_merge_legacy_done(_ok, _data, _status)
 {
     if (!vs_csm_scores_merge_alive()) return;
     var st = global.vs_csm_merge;
-    if (st.legacy_i < array_length(st.jobs) && _ok)
+    // GET /charts/scores/me returns the score row directly (no found wrapper).
+    // Normalize so process_hit matches the batch lookup item shape.
+    if (st.legacy_i < array_length(st.jobs) && _ok && _data != undefined)
+    {
+        if (!variable_struct_exists(_data, "found"))
+        {
+            var sc = 0;
+            if (variable_struct_exists(_data, "score"))
+                sc = real(_data.score);
+            _data.found = vs_csm_merge_server_score_ok(sc) && sc > 0;
+        }
         vs_csm_scores_merge_process_hit(st.jobs[st.legacy_i], _data);
+    }
     if (!vs_csm_scores_merge_alive()) return;
     st.legacy_i += 1;
     vs_csm_scores_merge_next();

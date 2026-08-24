@@ -37,14 +37,18 @@ function vs_auth_flow_started(_ok, _data, _status)
         device_code = _data.device_code;
         user_code = _data.user_code;
         verification_uri = vs_online_device_page_url("");
+        var apiUri = "";
         if (variable_struct_exists(_data, "verification_uri") && string(_data.verification_uri) != "")
-        {
-            verification_uri = string(_data.verification_uri);
-        }
+            apiUri = string(_data.verification_uri);
+        verification_uri = vs_online_pick_device_uri(apiUri, verification_uri);
+        if (apiUri != "" && apiUri != verification_uri)
+            vs_auth_note("device_uri ignored api=" + apiUri);
         verification_uri_complete = "";
         if (variable_struct_exists(_data, "verification_uri_complete") && string(_data.verification_uri_complete) != "")
         {
-            verification_uri_complete = string(_data.verification_uri_complete);
+            var complete = string(_data.verification_uri_complete);
+            if (vs_online_uri_matches_frontend(complete))
+                verification_uri_complete = complete;
         }
         expires_at = current_time / 1000 + vs_http_num(variable_struct_exists(_data, "expires_in") ? _data.expires_in : 600, 600);
         interval = variable_struct_exists(_data, "interval") ? max(vs_http_num(_data.interval, 5), 5) : 5;
