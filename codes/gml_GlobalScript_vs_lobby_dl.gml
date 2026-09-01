@@ -151,6 +151,23 @@ function vs_lobby_dl_unready()
     }
 }
 
+// Restore Ready after a finished Update/download. Check-for-update unreadies
+// the room; without this, Start stays dead until everyone toggles Ready again.
+function vs_lobby_dl_reready()
+{
+    if (!vs_online_is_custom()) return;
+    if (vs_lobby_local_need_dl()) return;
+    if (!instance_exists(obj_multiplayer_lobby)) return;
+    with (obj_multiplayer_lobby)
+    {
+        if (isReady) return;
+        isReady = true;
+        send_packet(SendPlayerInfoPacket);
+        send_packet(SendReadyPacket, true);
+        vs_lobby_log("dl reready after chart ok");
+    }
+}
+
 function vs_lobby_dl_check_retry()
 {
     vs_lobby_dl_st().retryWait = false;
@@ -308,7 +325,15 @@ function vs_lobby_dl_prompt_ex(_ask)
         return true;
     }
     if (!vs_lobby_local_need_dl()) return false;
-    if (st.open && st.ask && (cid == "" || string(st.chartId) == string(cid)))
+    // Can't download / look up without a chart id — keep Ready blocked but
+    // don't open the Download dialog that ends in "no chart id".
+    // Ignore leftover st.chartId from a previous queue entry.
+    if (cid == "")
+    {
+        vs_lobby_log("dl skip prompt empty chart_id");
+        return true;
+    }
+    if (st.open && st.ask && string(st.chartId) == string(cid))
     {
         if (!_ask) vs_lobby_dl_accept();
         return true;
@@ -401,7 +426,7 @@ function vs_lobby_dl_begin(_cid)
         vs_lobby_dl_arm_check();
         return;
     }
-    if (vs_songstore_has_chart(st.chartId) && !vs_dlmgr_tracked(st.chartId))
+    if (vs_songstore_has_chart(st.chartId) && !vs_dlmgr_tracked(st.chartId) && !vs_csm_has_official_chart(st.chartId))
     {
         vs_lobby_dl_fail("local chart");
         return;
@@ -425,7 +450,7 @@ function vs_lobby_dl_begin(_cid)
 function vs_lobby_dl_try_local(_cid)
 {
     if (vs_lobby_dl_st().need_upd) return false;
-    if (!vs_songstore_has_chart(_cid)) return false;
+    if (!vs_songstore_has_chart(_cid) && !vs_csm_has_official_chart(_cid)) return false;
     vs_localcharts_refresh();
     vs_lobby_resolve_queued_songs();
     send_packet(SendPlayerInfoPacket);
@@ -475,14 +500,21 @@ function vs_lobby_dl_on_done(_ok)
         return;
     }
     vs_localcharts_refresh();
-    vs_lobby_resolve_queued_songs();
+    // song_list rebuild invalidates queue songId — restamp chart_id so bind
+    // finds the new index instead of leaving local_missing / Start blocked.
+    if (vs_lobby_has_queued_song() && string(st.chartId) != "")
+        vs_lobby_queue_apply_chart_id(o_st_handle.songQueue[0], st.chartId);
+    else
+        vs_lobby_resolve_queued_songs();
     st.need_upd = false;
-    st.checkedId = "";
+    // Mark this chart current. Clearing checkedId + arm_check right after a
+    // successful Update can false-positive need_upd again and block Start.
+    st.checkedId = string(st.chartId);
     send_packet(SendPlayerInfoPacket);
     vs_lobby_log("dl ok chart=" + st.chartId + " songId=" + string(vs_online_song_id_from_chart(st.chartId)));
     vs_lobby_dl_close();
     play_se(sfx_songsel_beginsong);
-    vs_lobby_dl_arm_check();
+    vs_lobby_dl_reready();
 }
 
 function vs_lobby_dl_step()
@@ -666,7 +698,9 @@ function vs_lobby_dl_menu_find(_acts, _cb)
 function vs_lobby_dl_menu_apply(_acts)
 {
     if (_acts == undefined || !is_array(_acts)) return;
-    var want = vs_online_is_custom() && (vs_lobby_local_need_dl() || (vs_lobby_dl_open() && !vs_lobby_dl_st().wait));
+    var cid = vs_lobby_queued_chart_id();
+    var want = vs_online_is_custom() && cid != ""
+        && (vs_lobby_local_need_dl() || (vs_lobby_dl_open() && !vs_lobby_dl_st().wait));
     var have = vs_lobby_dl_menu_find(_acts, "downloadchart");
     var lab = vs_lobby_local_missing() ? "Download" : "Update";
     if (want)

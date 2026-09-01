@@ -57,15 +57,58 @@ function vs_online_diff_api(_diff)
     return string(_diff);
 }
 
-// Songs POST lowercase API names (encore). Shatter playables keep the
-// chart's difficulty_name (ENCORE, SHATTER, …) so the server can match.
+// Songs POST lowercase API names (encore). Shatter must NOT collapse to
+// encore/opening — that would let shatter PBs feed B40. Keep a dedicated
+// token so the server can match the file and exclude rating.
+function vs_online_song_is_shatter(_song)
+{
+    if (variable_global_exists("song_shatter") && global.song_shatter) return true;
+    if (_song == undefined) return false;
+    if (!variable_global_exists("shatter_list") || !is_array(global.shatter_list)) return false;
+    var i = 0;
+    repeat (array_length(global.shatter_list))
+    {
+        var sh = global.shatter_list[i];
+        if (sh == _song) return true;
+        // Dual folders share chart_id with the song row. song_id lives in
+        // separate namespaces (song_list vs shatter_list) — never match on it.
+        // Only treat as shatter when difficulty_name matches the shatter row.
+        if (sh != undefined
+            && variable_struct_exists(sh, "chart_id") && variable_struct_exists(_song, "chart_id")
+            && string(sh.chart_id) == string(_song.chart_id)
+            && variable_struct_exists(sh, "difficulty_name")
+            && variable_struct_exists(_song, "difficulty_name")
+            && string(_song.difficulty_name) != ""
+            && string_upper(string(sh.difficulty_name)) == string_upper(string(_song.difficulty_name)))
+        {
+            return true;
+        }
+        i++;
+    }
+    return false;
+}
+
+// Shatter API difficulty token: standard names (incl. ENCORE.vsc on disk)
+// collapse to "SHATTER"; custom names (LEGACY / SLUMPAGE / …) stay as-is.
+// Upload and LB query must use the same mapping.
+function vs_online_diff_shatter_token(_diff)
+{
+    var raw = string(_diff);
+    if (raw == "" || raw == " ") raw = "SHATTER";
+    var low = string_lower(raw);
+    if (low == "opening" || low == "middle" || low == "finale"
+        || low == "encore" || low == "backstage" || low == "prelude"
+        || low == "shatter")
+    {
+        return "SHATTER";
+    }
+    return raw;
+}
+
 function vs_online_diff_submit(_diff)
 {
     if (variable_global_exists("song_shatter") && global.song_shatter)
-    {
-        var raw = string(_diff);
-        if (raw != "") return raw;
-    }
+        return vs_online_diff_shatter_token(_diff);
     return vs_online_diff_api(_diff);
 }
 
@@ -80,6 +123,29 @@ function vs_online_chart_file_diff(_diff)
     return string(_diff);
 }
 
+function vs_online_chart_file_in_dir(_loadDir, _diff, _ext)
+{
+    if (_loadDir == undefined || _loadDir == "" || _diff == undefined || _diff == "") return "";
+    var fileDiff = vs_online_chart_file_diff(_diff);
+    var rawDiff = string(_diff);
+    var p = _loadDir + fileDiff + _ext;
+    if (file_exists(p)) return p;
+    if (rawDiff != "" && rawDiff != fileDiff)
+    {
+        p = _loadDir + rawDiff + _ext;
+        if (file_exists(p)) return p;
+    }
+    return "";
+}
+
+function vs_online_song_load_dir(_song)
+{
+    if (_song == undefined) return "";
+    var d = struct_get_fallback(_song, "chart_load_dir", "");
+    if (d != "") return d;
+    return struct_get_fallback(_song, "chart_path", "");
+}
+
 function vs_online_chart_file(_chartId, _diff, _ext)
 {
     if (_chartId == undefined || _chartId == "" || _diff == undefined || _diff == "") return "";
@@ -89,13 +155,8 @@ function vs_online_chart_file(_chartId, _diff, _ext)
     var p = "";
     if (loadDir != "")
     {
-        p = loadDir + fileDiff + _ext;
-        if (file_exists(p)) return p;
-        if (rawDiff != "" && rawDiff != fileDiff)
-        {
-            p = loadDir + rawDiff + _ext;
-            if (file_exists(p)) return p;
-        }
+        p = vs_online_chart_file_in_dir(loadDir, _diff, _ext);
+        if (p != "") return p;
     }
     p = "Custom Songs/" + _chartId + "/" + fileDiff + _ext;
     if (file_exists(p)) return p;
@@ -106,6 +167,27 @@ function vs_online_chart_file(_chartId, _diff, _ext)
     }
     p = working_directory + "Charts/" + _chartId + "/" + fileDiff + _ext;
     if (file_exists(p)) return p;
+    if (rawDiff != "" && rawDiff != fileDiff)
+    {
+        p = working_directory + "Charts/" + _chartId + "/" + rawDiff + _ext;
+        if (file_exists(p)) return p;
+    }
+    var offDir = vs_csm_official_chart_dir(_chartId);
+    if (offDir != "")
+    {
+        p = vs_online_chart_file_in_dir(offDir, _diff, _ext);
+        if (p != "") return p;
+    }
+    if (_ext == ".vsb")
+    {
+        p = vs_csm_official_vsb_path(_chartId, fileDiff);
+        if (p != "") return p;
+        if (rawDiff != "" && rawDiff != fileDiff)
+        {
+            p = vs_csm_official_vsb_path(_chartId, rawDiff);
+            if (p != "") return p;
+        }
+    }
     return "";
 }
 
@@ -115,6 +197,23 @@ function vs_online_chart_sha1(_chartId, _diff)
     if (p == "") p = vs_online_chart_file(_chartId, _diff, ".vsb");
     if (p == "") return "";
     return sha1_file(p);
+}
+
+// Prefer this song's chart_load_dir so dual-folder / duplicate chart_id
+// rows do not hash a different folder via vs_csm_find_song (song_list first).
+function vs_online_chart_sha1_song(_song, _diff)
+{
+    var loadDir = vs_online_song_load_dir(_song);
+    if (loadDir != "")
+    {
+        var p = vs_online_chart_file_in_dir(loadDir, _diff, ".vsc");
+        if (p == "") p = vs_online_chart_file_in_dir(loadDir, _diff, ".vsb");
+        if (p != "") return sha1_file(p);
+    }
+    var chartId = (_song != undefined && variable_struct_exists(_song, "chart_id"))
+        ? string(_song.chart_id) : "";
+    if (chartId != "") return vs_online_chart_sha1(chartId, _diff);
+    return "";
 }
 
 function vs_online_chart_vsm_sha1(_chartId, _diff)
@@ -138,6 +237,30 @@ function vs_online_get_my_chart_score(_chartId, _difficulty, _sha1, _on_done)
         url += "&sha1=" + vs_online_url_encode(_sha1);
     }
     vs_online_get_json(url, true, _on_done);
+}
+
+// Batch PB lookup for startup sync (POST /charts/scores/me/lookup).
+function vs_online_lookup_my_chart_scores(_jobs, _on_done)
+{
+    if (!vs_online_is_account())
+    {
+        if (_on_done != undefined) { _on_done(false, undefined, 0); }
+        return;
+    }
+    var items = [];
+    var i = 0;
+    repeat (array_length(_jobs))
+    {
+        var j = _jobs[i];
+        array_push(items,
+        {
+            chartId: j.chart_id,
+            difficulty: vs_online_diff_submit(j.diff),
+            sha1: j.sha1
+        });
+        i++;
+    }
+    vs_online_post_json("/api/v1/charts/scores/me/lookup", { items: items }, _on_done);
 }
 
 function vs_http_headers_create(_spec)
@@ -193,6 +316,7 @@ function vs_http_q_init()
     if (!variable_global_exists("vs_http_cur")) global.vs_http_cur = undefined;
     if (!variable_global_exists("vs_http_gen")) global.vs_http_gen = 0;
     if (!variable_global_exists("vs_http_to")) global.vs_http_to = [];
+    if (!variable_global_exists("vs_http_deferred")) global.vs_http_deferred = [];
     if (!variable_global_exists("vs_http_hold")) global.vs_http_hold = false;
     if (!variable_global_exists("vs_http_held")) global.vs_http_held = undefined;
     if (!variable_global_exists("vs_token_refresh_busy")) global.vs_token_refresh_busy = false;
@@ -319,7 +443,7 @@ function vs_http_request_ex(_url, _method, _headers, _body, _on_done, _json, _af
 {
     vs_http_q_init();
     var to = vs_http_resolve_timeout(_timeout);
-    array_push(global.vs_http_q,
+    var job =
     {
         url: _url,
         path: "",
@@ -336,7 +460,11 @@ function vs_http_request_ex(_url, _method, _headers, _body, _on_done, _json, _af
         timeout: to,
         rid: -1,
         hdr: undefined
-    });
+    };
+    if (vs_http_should_defer_for_device(job))
+        array_push(global.vs_http_deferred, job);
+    else
+        array_push(global.vs_http_q, job);
     vs_http_pump();
 }
 
@@ -344,7 +472,7 @@ function vs_http_request_path(_path, _authed, _method, _headers, _body, _on_done
 {
     vs_http_q_init();
     var to = vs_http_resolve_timeout(_timeout);
-    array_push(global.vs_http_q,
+    var job =
     {
         url: "",
         path: _path,
@@ -361,7 +489,11 @@ function vs_http_request_path(_path, _authed, _method, _headers, _body, _on_done
         timeout: to,
         rid: -1,
         hdr: undefined
-    });
+    };
+    if (vs_http_should_defer_for_device(job))
+        array_push(global.vs_http_deferred, job);
+    else
+        array_push(global.vs_http_q, job);
     vs_http_pump();
 }
 
@@ -386,6 +518,82 @@ function vs_http_job_url(_job)
         return vs_online_abs_url(_job.path, _job.authed);
     }
     return _job.url;
+}
+
+function vs_http_job_is_oauth(_job)
+{
+    if (_job == undefined) return false;
+    if (variable_struct_exists(_job, "is_refresh") && _job.is_refresh) return true;
+    var url = vs_http_job_url(_job);
+    return string_pos("/oauth2/", url) > 0;
+}
+
+function vs_http_should_defer_for_device(_job)
+{
+    if (_job == undefined) return false;
+    if (!vs_auth_device_flow_active()) return false;
+    if (vs_http_job_is_oauth(_job) || vs_http_job_is_refresh(_job)) return false;
+    return (_job.authed == true);
+}
+
+function vs_http_flush_deferred()
+{
+    vs_http_q_init();
+    if (!variable_global_exists("vs_http_deferred") || !is_array(global.vs_http_deferred)) return;
+    if (array_length(global.vs_http_deferred) <= 0) return;
+    var i = 0;
+    repeat (array_length(global.vs_http_deferred))
+    {
+        array_push(global.vs_http_q, global.vs_http_deferred[i]);
+        i++;
+    }
+    global.vs_http_deferred = [];
+    vs_http_pump();
+}
+
+// Move queued authed (non-OAuth) jobs aside while device authorization is active.
+function vs_http_sweep_defer_for_device()
+{
+    if (!vs_auth_device_flow_active()) return;
+    vs_http_q_init();
+    var keep = [];
+    var i = 0;
+    repeat (array_length(global.vs_http_q))
+    {
+        var j = global.vs_http_q[i];
+        if (vs_http_should_defer_for_device(j))
+            array_push(global.vs_http_deferred, j);
+        else
+            array_push(keep, j);
+        i++;
+    }
+    global.vs_http_q = keep;
+    vs_http_prioritize_oauth();
+    vs_http_pump();
+}
+
+function vs_http_prioritize_oauth()
+{
+    vs_http_q_init();
+    var oauth = [];
+    var rest = [];
+    var i = 0;
+    repeat (array_length(global.vs_http_q))
+    {
+        var j = global.vs_http_q[i];
+        if (vs_http_job_is_oauth(j) || vs_http_job_is_refresh(j))
+            array_push(oauth, j);
+        else
+            array_push(rest, j);
+        i++;
+    }
+    global.vs_http_q = oauth;
+    i = 0;
+    repeat (array_length(rest))
+    {
+        array_push(global.vs_http_q, rest[i]);
+        i++;
+    }
 }
 
 function vs_http_make_refresh_job()
@@ -493,7 +701,16 @@ function vs_http_pump()
 {
     vs_http_q_init();
     if (global.vs_http_busy) return;
-    if (global.vs_http_hold) return;
+    vs_http_prioritize_oauth();
+    if (global.vs_http_hold)
+    {
+        // Score sync 429 backoff must not block OAuth device login/poll.
+        if (array_length(global.vs_http_q) == 0 || !vs_http_job_is_oauth(global.vs_http_q[0]))
+            return;
+    }
+    if (vs_auth_device_flow_active() && array_length(global.vs_http_q) > 0
+        && !vs_http_job_is_oauth(global.vs_http_q[0]) && !vs_http_job_is_refresh(global.vs_http_q[0]))
+        return;
     if (array_length(global.vs_http_q) == 0) return;
     if (vs_http_should_refresh_first(global.vs_http_q[0]))
     {
@@ -753,7 +970,7 @@ function vs_http_finish(_job, _ok, _text, _status)
     }
     if (after == "create_player")
     {
-        if (_ok && data != undefined)
+        if (_ok && data != undefined && variable_struct_exists(data, "playerId") && variable_struct_exists(data, "token"))
         {
             var cfg = vs_online_get_config();
             cfg.playerId = data.playerId;
@@ -1011,8 +1228,22 @@ function vs_online_ensure_identity(_on_done)
     vs_online_ensure_identity_step();
 }
 
+function vs_online_on_session_ready()
+{
+    global.vs_identity_ok = true;
+    vs_http_flush_deferred();
+    vs_csm_scores_merge_invalidate();
+    if (vs_online_is_account())
+    {
+        vs_localcharts_auto_check();
+        vs_online_rating_refresh();
+    }
+    vs_online_scores_merge_when_ready();
+}
+
 function vs_online_ensure_identity_pop(_ok, _data)
 {
+    global.vs_identity_ok = _ok;
     global.vs_identity_busy = false;
     var q = [];
     if (variable_global_exists("vs_identity_q"))
@@ -1025,6 +1256,11 @@ function vs_online_ensure_identity_pop(_ok, _data)
     {
         if (q[i] != undefined) { q[i](_ok, _data); }
         i++;
+    }
+    if (_ok)
+    {
+        vs_http_flush_deferred();
+        vs_online_scores_merge_when_ready();
     }
     if (variable_global_exists("vs_identity_q") && array_length(global.vs_identity_q) > 0 && !global.vs_identity_busy)
     {
@@ -1150,6 +1386,9 @@ function vs_online_ensure_identity_created(_ok, _data)
 
 function vs_online_drop_identity()
 {
+    global.vs_identity_ok = false;
+    vs_csm_scores_merge_invalidate();
+    if (variable_global_exists("vs_http_deferred")) global.vs_http_deferred = [];
     var cfg = vs_online_get_config();
     cfg.playerId = "";
     cfg.token = "";
@@ -1218,6 +1457,12 @@ function vs_online_score_log(_msg)
     vs_songstore_log("SCORE " + string(_msg));
 }
 
+function vs_online_score_count(_gname)
+{
+    if (!variable_global_exists(_gname)) return 0;
+    return variable_global_get(_gname);
+}
+
 function vs_online_score_play_flags()
 {
     var gauge = "";
@@ -1229,7 +1474,9 @@ function vs_online_score_play_flags()
     }
     var judged = 0;
     if (variable_global_exists("count_miss"))
-        judged = global.count_acrit + global.count_crit + global.count_great + global.count_good + global.count_miss;
+        judged = vs_online_score_count("count_acrit") + vs_online_score_count("count_crit")
+            + vs_online_score_count("count_great") + vs_online_score_count("count_good")
+            + vs_online_score_count("count_miss");
     var notes = variable_global_exists("notecount") ? global.notecount : -1;
     return "failed=" + string(variable_global_exists("failed") && global.failed)
         + " autoplay=" + string(variable_global_exists("op_autoplay") && global.op_autoplay)
@@ -1275,7 +1522,7 @@ function vs_online_score_clear_type()
 {
     if (variable_global_exists("failed") && global.failed) return 0;
     if (!variable_global_exists("count_miss") || global.count_miss != 0) return 0;
-    if (global.count_great == 0 && global.count_good == 0) return 2;
+    if (vs_online_score_count("count_great") == 0 && vs_online_score_count("count_good") == 0) return 2;
     return 1;
 }
 
@@ -1322,16 +1569,22 @@ function vs_online_score_body_json(_chartId, _difficulty, _sha1, _pts, _verified
         + "\",\"difficulty\":\"" + vs_online_json_esc(vs_online_diff_submit(_difficulty))
         + "\",\"sha1\":\"" + vs_online_json_esc(sha)
         + "\",\"score\":" + string(pts);
+    if (variable_global_exists("song_shatter") && global.song_shatter)
+    {
+        // Server must exclude shatter from B40 / rating-card. Tag explicitly
+        // even when difficulty_name was ENCORE (file name on disk).
+        out += ",\"shatter\":true,\"ratingEligible\":false";
+    }
     if (_verified && variable_global_exists("count_acrit"))
     {
         var nc = vs_online_score_note_count();
         if (nc > 0)
         {
-            var ac = floor(real(global.count_acrit));
-            var cr = floor(real(global.count_crit));
-            var gr = floor(real(global.count_great));
-            var gd = floor(real(global.count_good));
-            var ms = floor(real(global.count_miss));
+            var ac = floor(real(vs_online_score_count("count_acrit")));
+            var cr = floor(real(vs_online_score_count("count_crit")));
+            var gr = floor(real(vs_online_score_count("count_great")));
+            var gd = floor(real(vs_online_score_count("count_good")));
+            var ms = floor(real(vs_online_score_count("count_miss")));
             var mc = variable_global_exists("maxcombo") ? floor(real(global.maxcombo)) : 0;
             var ct = vs_online_score_clear_type();
             out += ",\"acrit\":" + string(ac)
@@ -1520,11 +1773,16 @@ function vs_online_upload_chart(_songIndex, _difficulty, _score)
     {
         vs_online_score_log("failed/gauge-death still uploads (same as official Steam)");
     }
-    var sha = vs_online_chart_sha1(chartId, diff);
+    var sha = "";
+    if (shatter && song != undefined)
+        sha = vs_online_chart_sha1_song(song, diff);
+    if (sha == "")
+        sha = vs_online_chart_sha1(chartId, diff);
     if (sha == "" && shatter && song != undefined && variable_struct_exists(song, "difficulty_name")
         && string(song.difficulty_name) != "" && string(song.difficulty_name) != string(diff))
     {
-        sha = vs_online_chart_sha1(chartId, song.difficulty_name);
+        sha = vs_online_chart_sha1_song(song, song.difficulty_name);
+        if (sha == "") sha = vs_online_chart_sha1(chartId, song.difficulty_name);
         if (sha != "")
         {
             vs_online_score_log("sha1 via shatter difficulty_name=" + string(song.difficulty_name));
@@ -1543,7 +1801,8 @@ function vs_online_download_scores(_chartId, _difficulty, _sha1, _start, _end, _
 {
     if (!vs_online_is_account())
     {
-        if (_on_done != undefined) { _on_done(undefined); }
+        vs_online_score_log("LB skip no account chart=" + string(_chartId) + " diff=" + string(_difficulty));
+        if (_on_done != undefined) { _on_done({ entries: [] }); }
         return;
     }
     if (!variable_global_exists("vs_score_q"))
@@ -1551,14 +1810,20 @@ function vs_online_download_scores(_chartId, _difficulty, _sha1, _start, _end, _
         global.vs_score_q = [];
     }
     array_push(global.vs_score_q, _on_done);
+    var apiDiff = vs_online_diff_api(_difficulty);
     var url = "/api/v1/charts/scores?chartId=" + vs_online_url_encode(_chartId)
-            + "&difficulty=" + vs_online_url_encode(vs_online_diff_api(_difficulty))
+            + "&difficulty=" + vs_online_url_encode(apiDiff)
             + "&start=" + string(_start)
             + "&end=" + string(_end);
     if (_sha1 != undefined && _sha1 != "")
     {
         url += "&sha1=" + vs_online_url_encode(_sha1);
     }
+    vs_online_score_log("LB GET chart=" + string(_chartId)
+        + " diff=" + string(_difficulty)
+        + " api=" + string(apiDiff)
+        + " sha=" + string_copy(string(_sha1), 1, 8)
+        + " mode=top");
     vs_online_get_json(url, false, vs_online_download_scores_done);
 }
 
@@ -1570,14 +1835,25 @@ function vs_online_download_scores_done(_ok, _data, _status)
         cb = global.vs_score_q[0];
         array_delete(global.vs_score_q, 0, 1);
     }
-    if (cb != undefined) { cb(_ok ? _data : undefined); }
+    var n = -1;
+    if (_ok && _data != undefined)
+    {
+        if (variable_struct_exists(_data, "entries") && is_array(_data.entries))
+            n = array_length(_data.entries);
+        else if (variable_struct_exists(_data, "around") && is_array(_data.around))
+            n = array_length(_data.around);
+    }
+    vs_online_score_log("LB result ok=" + string(_ok) + " http=" + string(_status) + " n=" + string(n));
+    // 404 (unknown chart/diff) → empty board, not a stranded FIFO slot.
+    if (cb != undefined) { cb((_ok && _data != undefined) ? _data : { entries: [] }); }
 }
 
 function vs_online_download_friends_scores(_chartId, _difficulty, _sha1, _on_done)
 {
     if (!vs_online_is_account())
     {
-        if (_on_done != undefined) { _on_done(undefined); }
+        vs_online_score_log("LB friends skip no account chart=" + string(_chartId));
+        if (_on_done != undefined) { _on_done({ entries: [] }); }
         return;
     }
     if (!variable_global_exists("vs_score_q"))
@@ -1585,12 +1861,18 @@ function vs_online_download_friends_scores(_chartId, _difficulty, _sha1, _on_don
         global.vs_score_q = [];
     }
     array_push(global.vs_score_q, _on_done);
+    var apiDiff = vs_online_diff_api(_difficulty);
     var url = "/api/v1/charts/scores/friends?chartId=" + vs_online_url_encode(_chartId)
-            + "&difficulty=" + vs_online_url_encode(vs_online_diff_api(_difficulty));
+            + "&difficulty=" + vs_online_url_encode(apiDiff);
     if (_sha1 != undefined && _sha1 != "")
     {
         url += "&sha1=" + vs_online_url_encode(_sha1);
     }
+    vs_online_score_log("LB GET chart=" + string(_chartId)
+        + " diff=" + string(_difficulty)
+        + " api=" + string(apiDiff)
+        + " sha=" + string_copy(string(_sha1), 1, 8)
+        + " mode=friends");
     vs_online_get_json(url, true, vs_online_download_scores_done);
 }
 
@@ -1598,7 +1880,8 @@ function vs_online_download_around_scores(_chartId, _difficulty, _sha1, _count, 
 {
     if (!vs_online_is_account())
     {
-        if (_on_done != undefined) { _on_done(undefined); }
+        vs_online_score_log("LB around skip no account chart=" + string(_chartId));
+        if (_on_done != undefined) { _on_done({ around: [] }); }
         return;
     }
     if (!variable_global_exists("vs_score_q"))
@@ -1609,13 +1892,19 @@ function vs_online_download_around_scores(_chartId, _difficulty, _sha1, _count, 
     var n = floor(vs_http_num(_count, 12));
     if (n < 1) n = 12;
     if (n > 50) n = 50;
+    var apiDiff = vs_online_diff_api(_difficulty);
     var url = "/api/v1/charts/scores/around?chartId=" + vs_online_url_encode(_chartId)
-            + "&difficulty=" + vs_online_url_encode(vs_online_diff_api(_difficulty))
+            + "&difficulty=" + vs_online_url_encode(apiDiff)
             + "&count=" + string(n);
     if (_sha1 != undefined && _sha1 != "")
     {
         url += "&sha1=" + vs_online_url_encode(_sha1);
     }
+    vs_online_score_log("LB GET chart=" + string(_chartId)
+        + " diff=" + string(_difficulty)
+        + " api=" + string(apiDiff)
+        + " sha=" + string_copy(string(_sha1), 1, 8)
+        + " mode=around");
     vs_online_get_json(url, true, vs_online_download_scores_done);
 }
 
@@ -1624,6 +1913,7 @@ function vs_online_lb_bind_download()
     data = [];
     if (vs_online_is_custom())
     {
+        lbId = -1;
         vs_online_lb_download(id, false);
         canExtend = false;
         return;
@@ -1637,6 +1927,7 @@ function vs_online_lb_bind_download_friends()
     data = [];
     if (vs_online_is_custom())
     {
+        lbId = -1;
         vs_online_lb_download(id, 1);
         canExtend = false;
         return;
@@ -1650,10 +1941,56 @@ function vs_online_lb_bind_download_around()
     data = [];
     if (vs_online_is_custom())
     {
+        lbId = -1;
         vs_online_lb_download(id, 2);
         canExtend = false;
         return;
     }
+}
+
+// LB responses are FIFO via vs_http single-flight. Stamp each request with a
+// gen so a late/stale reply cannot fill a newer panel (or a destroyed one).
+function vs_online_lb_q_init()
+{
+    if (!variable_global_exists("vs_lb_q")) global.vs_lb_q = [];
+    if (!variable_global_exists("vs_lb_gen")) global.vs_lb_gen = 0;
+}
+
+function vs_online_lb_q_reset()
+{
+    vs_online_lb_q_init();
+    global.vs_lb_q = [];
+    global.vs_lb_gen += 1;
+    global.vs_rating_lb_lock = false;
+    if (variable_global_exists("vs_rating_lb_inst"))
+        global.vs_rating_lb_inst = undefined;
+}
+
+function vs_online_lb_q_push(_inst)
+{
+    vs_online_lb_q_init();
+    global.vs_lb_gen += 1;
+    var gen = global.vs_lb_gen;
+    _inst.vs_lb_gen = gen;
+    array_push(global.vs_lb_q, { inst: _inst, gen: gen });
+    return gen;
+}
+
+// Pop the oldest job. Returns the instance only when it still exists and its
+// vs_lb_gen still matches; otherwise the reply is stale and is dropped.
+function vs_online_lb_q_take()
+{
+    vs_online_lb_q_init();
+    if (array_length(global.vs_lb_q) <= 0) return undefined;
+    var job = global.vs_lb_q[0];
+    array_delete(global.vs_lb_q, 0, 1);
+    if (!is_struct(job)) return undefined;
+    var inst = variable_struct_exists(job, "inst") ? job.inst : undefined;
+    var gen = variable_struct_exists(job, "gen") ? job.gen : -1;
+    if (inst == undefined || !instance_exists(inst)) return undefined;
+    if (!variable_instance_exists(inst, "vs_lb_gen") || inst.vs_lb_gen != gen)
+        return undefined;
+    return inst;
 }
 
 function vs_online_lb_download(_inst, _mode)
@@ -1664,17 +2001,40 @@ function vs_online_lb_download(_inst, _mode)
     {
         return;
     }
+    if (!is_struct(_inst.song) || !variable_struct_exists(_inst.song, "chart_id")) return;
     var diffs = ["OPENING", "MIDDLE", "FINALE", "ENCORE", "PRELUDE"];
     var di = _inst.difficulty;
     if (di < 0 || di >= array_length(diffs)) return;
     var diffName = diffs[di];
     var chartId = _inst.song.chart_id;
-    var sha = vs_online_chart_sha1(chartId, diffName);
-    if (!variable_global_exists("vs_lb_q"))
+    var forceShatter = variable_instance_exists(_inst, "vs_lb_force_shatter") && _inst.vs_lb_force_shatter;
+    var isShatter = forceShatter || vs_online_song_is_shatter(_inst.song);
+    var sha = vs_online_chart_sha1_song(_inst.song, diffName);
+    if (sha == "") sha = vs_online_chart_sha1(chartId, diffName);
+    // Shatter: hash the on-disk chart (ENCORE.vsc / LEGACY.vsc / …) but query
+    // the same API token upload uses. Standard names → SHATTER; custom names
+    // (LEGACY / …) stay. Do not force SHATTER for every shatter (emptied DNA),
+    // and do not query raw ENCORE (misses rows uploaded as SHATTER → HTTP 404).
+    if (isShatter)
     {
-        global.vs_lb_q = [];
+        var raw = diffName;
+        if (variable_struct_exists(_inst.song, "difficulty_name") && string(_inst.song.difficulty_name) != "")
+            raw = string(_inst.song.difficulty_name);
+        sha = vs_online_chart_sha1_song(_inst.song, raw);
+        if (sha == "") sha = vs_online_chart_sha1(chartId, raw);
+        if (sha == "") sha = vs_online_chart_sha1_song(_inst.song, diffName);
+        if (sha == "") sha = vs_online_chart_sha1(chartId, diffName);
+        diffName = vs_online_diff_shatter_token(raw);
     }
-    array_push(global.vs_lb_q, _inst);
+    vs_online_score_log("LB download chart=" + string(chartId)
+        + " songDiff=" + string(variable_struct_exists(_inst.song, "difficulty_name") ? _inst.song.difficulty_name : "")
+        + " idx=" + string(di)
+        + " query=" + string(diffName)
+        + " sha=" + string_copy(string(sha), 1, 8)
+        + " shatter=" + string(isShatter)
+        + " force=" + string(forceShatter)
+        + " mode=" + string(_mode));
+    vs_online_lb_q_push(_inst);
     if (_mode == 1)
     {
         vs_online_download_friends_scores(chartId, diffName, sha, vs_online_lb_apply);
@@ -1691,13 +2051,10 @@ function vs_online_lb_download(_inst, _mode)
 
 function vs_online_lb_apply(_data)
 {
-    var inst = undefined;
-    if (variable_global_exists("vs_lb_q") && array_length(global.vs_lb_q) > 0)
-    {
-        inst = global.vs_lb_q[0];
-        array_delete(global.vs_lb_q, 0, 1);
-    }
-    if (inst == undefined || !instance_exists(inst)) return;
+    // Always dequeue so a hot-switch / destroyed panel cannot strand the FIFO.
+    var inst = vs_online_lb_q_take();
+    if (!vs_online_is_custom()) return;
+    if (inst == undefined) return;
     inst.data = [];
     var rows = undefined;
     if (_data != undefined && variable_struct_exists(_data, "entries") && is_array(_data.entries))
@@ -1734,29 +2091,161 @@ function vs_online_highscore_file(_orig)
     var base = vs_online_highscore_base(_orig);
     if (vs_online_is_custom())
     {
-        return base + "_vson" + string_copy(sha1_string_utf8(vs_online_server_url()), 1, 8);
+        return base + "_" + vs_online_server_vson_tag(vs_online_server_url());
     }
     return base;
 }
 
 function vs_online_highscore_is_dev()
 {
+    if (!variable_global_exists("highscore_file")) return false;
     return string_pos("highscore_table_dev", string(global.highscore_file)) > 0;
+}
+
+// --- rating local cache (avoid 0.000 / wrong class color while HTTP is in flight)
+
+function vs_online_rating_cache_key()
+{
+    if (!vs_online_is_custom()) return "steam";
+    return vs_online_server_vson_tag(vs_online_server_url());
+}
+
+function vs_online_rating_cache_write(_rscore)
+{
+    if (!vs_online_rscore_ok(_rscore)) return;
+    var key = vs_online_rating_cache_key();
+    vs_online_rating_cache_write_key(key, _rscore);
+    if (variable_global_exists("profile_file") && global.profile_file != undefined)
+    {
+        ini_open(global.profile_file);
+        ini_write_real("profile", "ratinglast", _rscore);
+        ini_close();
+    }
+}
+
+function vs_online_rating_cache_write_key(_key, _rscore)
+{
+    if (!vs_online_rscore_ok(_rscore)) return;
+    var key = string(_key);
+    if (key == "") return;
+    ini_open("custom_profile");
+    ini_write_real("vsonline_rating", key, _rscore);
+    ini_close();
+    if (variable_global_exists("profile_file") && global.profile_file != undefined)
+    {
+        ini_open(global.profile_file);
+        if (key == "steam")
+            ini_write_real("profile", "ratinglast_steam", _rscore);
+        else
+            ini_write_real("profile", "ratinglast_" + key, _rscore);
+        ini_close();
+    }
+}
+
+function vs_online_rating_cache_read()
+{
+    var key = vs_online_rating_cache_key();
+    var v = 0;
+    ini_open("custom_profile");
+    v = ini_read_real("vsonline_rating", key, 0);
+    ini_close();
+    if (vs_online_rscore_ok(v) && v > 0) return v;
+    if (variable_global_exists("profile_file") && global.profile_file != undefined)
+    {
+        ini_open(global.profile_file);
+        // Never fall back to bare ratinglast for a server key — that value
+        // may belong to Steam or another host after a hot-switch.
+        if (key == "steam")
+            v = ini_read_real("profile", "ratinglast_steam", 0);
+        else
+            v = ini_read_real("profile", "ratinglast_" + key, 0);
+        ini_close();
+    }
+    if (vs_online_rscore_ok(v) && v > 0) return v;
+    return 0;
+}
+
+function vs_online_rating_cache_apply()
+{
+    var v = vs_online_rating_cache_read();
+    if (!vs_online_rscore_ok(v) || v <= 0) return;
+    global.rscore = v;
+    global.rscore_last = v;
+    vs_online_rating_sync_class();
+}
+
+function vs_online_rating_cache_apply_steam()
+{
+    var v = 0;
+    ini_open("custom_profile");
+    v = ini_read_real("vsonline_rating", "steam", 0);
+    ini_close();
+    if ((!vs_online_rscore_ok(v) || v <= 0)
+        && variable_global_exists("profile_file") && global.profile_file != undefined)
+    {
+        ini_open(global.profile_file);
+        v = ini_read_real("profile", "ratinglast_steam", 0);
+        ini_close();
+    }
+    // Do not fall back to bare ratinglast — after Custom it may be the server value.
+    if (!vs_online_rscore_ok(v) || v <= 0) return;
+    global.rscore = v;
+    global.rscore_last = v;
+    vs_online_rating_sync_class();
 }
 
 // --- B40 / rating (server projection) --------------------------------------
 
-function vs_online_rscore_keep_last()
+// Profile/home widgets often cache ratingclass once at Create. Refresh any
+// live holder when rscore changes so colour tracks the number.
+function vs_online_rating_sync_class()
+{
+    if (!variable_global_exists("rscore") || !vs_online_rscore_ok(global.rscore)) return;
+    var info = undefined;
+    try { info = get_rating_class_info(global.rscore); } catch (_e0) { return; }
+    if (info == undefined) return;
+    with (all)
+    {
+        if (variable_instance_exists(id, "ratingclass"))
+            ratingclass = info;
+    }
+}
+
+// Custom local B40 is incomplete (customs skipped, completion forced 0).
+// After get_current_ratingscore() wipes the display to 0.000, restore the
+// last known server/cache value immediately — not only on results screens.
+function vs_online_rscore_after_local()
 {
     if (!vs_online_is_custom()) return;
-    if (!variable_global_exists("rscore_last")) return;
-    if (!(instance_exists(o_2023results) || instance_exists(obj_results) || instance_exists(obj_resultsOld))) return;
-    global.rscore = global.rscore_last;
+    var local = 0;
+    if (variable_global_exists("rscore") && vs_online_rscore_ok(global.rscore))
+        local = global.rscore;
+    var cached = vs_online_rating_cache_read();
+    var last = 0;
+    if (variable_global_exists("rscore_last") && vs_online_rscore_ok(global.rscore_last))
+        last = global.rscore_last;
+    var keep = max(cached, last);
+    if (keep <= 0) return;
+    // Prefer cache/last whenever local calc is empty or clearly behind.
+    if (local <= 0 || local < keep)
+    {
+        global.rscore = keep;
+        global.rscore_last = keep;
+        vs_online_rating_sync_class();
+    }
+}
+
+function vs_online_rscore_keep_last()
+{
+    // Kept for older call sites / results; prefer after_local everywhere.
+    vs_online_rscore_after_local();
 }
 
 function vs_online_rating_refresh()
 {
     if (!vs_online_is_account()) return;
+    // Show last known value immediately so class color is not stuck at 0.000.
+    vs_online_rating_cache_apply();
     var pid = vs_online_player_id();
     if (pid == "") return;
     vs_online_get_json("/api/v1/players/" + vs_online_url_encode(pid) + "/rating-card", false, vs_online_rating_card_done);
@@ -1875,6 +2364,8 @@ function vs_online_rating_lb_friends_done(_ok, _data, _status)
 
 function vs_online_rating_show_gain()
 {
+    if (!variable_global_exists("rscore") || !vs_online_rscore_ok(global.rscore)) return;
+    vs_online_rating_sync_class();
     if (!instance_exists(o_2023results)) return;
     if (instance_exists(o_2023res_playerwindow))
     {
@@ -1889,6 +2380,9 @@ function vs_online_rating_show_gain()
 
 function vs_online_rating_card_done(_ok, _data, _status)
 {
+    // Hot-switch may leave a Custom rating-card reply in flight; never apply
+    // it after the player is back on Steam (would overwrite steam cache).
+    if (!vs_online_is_custom()) return;
     if (!_ok || _data == undefined) return;
     if (variable_struct_exists(_data, "rating")
         || variable_struct_exists(_data, "best30")
@@ -1896,13 +2390,11 @@ function vs_online_rating_card_done(_ok, _data, _status)
         || variable_struct_exists(_data, "completion"))
     {
         global.rscore = vs_online_rscore_from_card(_data);
+        vs_online_rating_cache_write(global.rscore);
+        vs_online_rating_sync_class();
+        // show_gain compares against rscore_last — update last after the popup check.
         vs_online_rating_show_gain();
-        if (variable_global_exists("profile_file") && global.profile_file != undefined)
-        {
-            ini_open(global.profile_file);
-            ini_write_real("profile", "ratinglast", global.rscore);
-            ini_close();
-        }
+        global.rscore_last = global.rscore;
         if (global.rscore >= 2000) unlock_achievement("rating_2000");
         if (global.rscore >= 5000) unlock_achievement("rating_5000");
         if (global.rscore >= 8000) unlock_achievement("rating_8000");
@@ -1925,6 +2417,15 @@ function vs_online_rscore_ok(_v)
     return is_real(_v) && _v == _v && _v >= 0 && _v < 30000;
 }
 
+function vs_online_rscore_norm_thousandths(_v)
+{
+    // Official rscore is thousandths (8.439 display == 8439). Some API fields
+    // arrive as display floats; class colour then stays at the grey unrated band.
+    if (!is_real(_v) || _v != _v || _v <= 0) return 0;
+    if (_v < 100) return round(_v * 1000);
+    return round(_v);
+}
+
 function vs_online_rscore_from_card(_data)
 {
     // Official rscore is thousandths (display / 1000). The old card field did
@@ -1933,13 +2434,16 @@ function vs_online_rscore_from_card(_data)
     // and get_rating_class_info then reads class_ranges[last+1] and crashes.
     var fromRating = 0;
     var hasRating = variable_struct_exists(_data, "rating");
-    if (hasRating) fromRating = vs_http_num(_data.rating, 0);
+    if (hasRating) fromRating = vs_online_rscore_norm_thousandths(vs_http_num(_data.rating, 0));
     var b30 = 0;
     var e10 = 0;
     if (variable_struct_exists(_data, "best30")) b30 = vs_http_num(_data.best30, 0);
     if (variable_struct_exists(_data, "ex10")) e10 = vs_http_num(_data.ex10, 0);
     // completion: 0 on custom server — do not fold it into the total.
-    var fromParts = round(b30 * 1000 + e10 * 1000);
+    // best30/ex10 may also be display floats.
+    if (b30 > 0 && b30 < 100) b30 = b30 * 1000;
+    if (e10 > 0 && e10 < 100) e10 = e10 * 1000;
+    var fromParts = round(b30 + e10);
     if (hasRating && vs_online_rscore_ok(fromRating)) return fromRating;
     if (vs_online_rscore_ok(fromParts)) return fromParts;
     return 0;

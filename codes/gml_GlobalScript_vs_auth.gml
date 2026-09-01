@@ -2,6 +2,16 @@
 // vs_auth.gml — vs_auth_panel actions as named scripts.
 // ============================================================================
 
+function vs_auth_device_flow_active()
+{
+    if (!instance_exists(vs_auth_panel)) return false;
+    with (vs_auth_panel)
+    {
+        if (!signed_in && device_code != "" && (stage == 1 || busy)) return true;
+    }
+    return false;
+}
+
 function vs_auth_note(_msg)
 {
     global.vs_auth_note_line = string(_msg);
@@ -20,20 +30,25 @@ function vs_auth_note(_msg)
 function vs_auth_flow_started(_ok, _data, _status)
 {
     busy = false;
-    if (_ok && _data != undefined)
+    if (_ok && _data != undefined
+        && variable_struct_exists(_data, "device_code") && variable_struct_exists(_data, "user_code"))
     {
         stage = 1;
         device_code = _data.device_code;
         user_code = _data.user_code;
         verification_uri = vs_online_device_page_url("");
+        var apiUri = "";
         if (variable_struct_exists(_data, "verification_uri") && string(_data.verification_uri) != "")
-        {
-            verification_uri = string(_data.verification_uri);
-        }
+            apiUri = string(_data.verification_uri);
+        verification_uri = vs_online_pick_device_uri(apiUri, verification_uri);
+        if (apiUri != "" && apiUri != verification_uri)
+            vs_auth_note("device_uri ignored api=" + apiUri);
         verification_uri_complete = "";
         if (variable_struct_exists(_data, "verification_uri_complete") && string(_data.verification_uri_complete) != "")
         {
-            verification_uri_complete = string(_data.verification_uri_complete);
+            var complete = string(_data.verification_uri_complete);
+            if (vs_online_uri_matches_frontend(complete))
+                verification_uri_complete = complete;
         }
         expires_at = current_time / 1000 + vs_http_num(variable_struct_exists(_data, "expires_in") ? _data.expires_in : 600, 600);
         interval = variable_struct_exists(_data, "interval") ? max(vs_http_num(_data.interval, 5), 5) : 5;
@@ -42,6 +57,7 @@ function vs_auth_flow_started(_ok, _data, _status)
         vs_auth_note("device_authorization http=" + string(_status) + " code=" + string(user_code));
         play_se(sfx_songsel_select);
         vs_auth_open_device_page();
+        vs_http_sweep_defer_for_device();
     }
     else
     {
@@ -62,6 +78,8 @@ function vs_auth_on_me(_ok2, _data2)
 {
     if (_ok2)
     {
+        vs_online_apply_me(_data2);
+        vs_online_on_session_ready();
         play_se(sfx_songsel_select);
         instance_destroy();
         return;
@@ -109,6 +127,7 @@ function vs_auth_flow_polled(_ok, _data, _status)
     stage = 0;
     message = "Device flow failed (" + err + ") - press Enter to restart.";
     vs_auth_note("token FAIL http=" + string(_status) + " err=" + err);
+    vs_online_scores_merge_when_ready();
 }
 
 function vs_auth_on_poll(_ok, _data, _status)
@@ -123,6 +142,8 @@ function vs_auth_close()
     {
         global.vs_oauth_start_q = [];
     }
+    vs_http_flush_deferred();
+    vs_online_scores_merge_when_ready();
     instance_destroy();
 }
 
@@ -281,6 +302,7 @@ function vs_auth_step()
         {
             stage = 0;
             message = "Code expired - press Enter to restart.";
+            vs_online_scores_merge_when_ready();
         }
         else
         {

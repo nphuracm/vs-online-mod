@@ -40,12 +40,79 @@ function vs_csm_save_songs_root()
     return vs_csm_save_area() + "Custom Songs/";
 }
 
-function vs_csm_steam_songs_root()
+function vs_csm_steam_root()
 {
     var s = "";
     try { s = program_directory; } catch (_e) { s = ""; }
     if (s == undefined || s == "") return "";
-    return vs_csm_norm_dir(s) + "Custom Songs/";
+    return vs_csm_norm_dir(s);
+}
+
+function vs_csm_steam_songs_root()
+{
+    var s = vs_csm_steam_root();
+    if (s == "") return "";
+    return s + "Custom Songs/";
+}
+
+// Official .vsb live next to the exe (Steam install). Sandbox working_directory
+// is AppData — often has Charts/<id> stubs (.stats only) without .vsb. Prefer
+// the install copy whenever the save-area file is missing.
+function vs_csm_official_vsb_path(_chartId, _diff)
+{
+    if (_chartId == undefined || _chartId == "" || _diff == undefined || _diff == "") return "";
+    var rel = "Charts/" + string(_chartId) + "/" + string(_diff) + ".vsb";
+    var cands = [];
+    // Official LoadSong uses working_directory + Charts/…; relative Charts/… also
+    // resolves against program_directory (install) when the save stub has no .vsb.
+    array_push(cands, rel);
+    array_push(cands, working_directory + rel);
+    var save = vs_csm_save_area();
+    if (save != "" && !vs_csm_same_dir(save, working_directory))
+        array_push(cands, save + rel);
+    var steam = vs_csm_steam_root();
+    if (steam != "") array_push(cands, steam + rel);
+    var i = 0;
+    repeat (array_length(cands))
+    {
+        if (cands[i] != "" && file_exists(cands[i])) return cands[i];
+        i++;
+    }
+    return "";
+}
+
+function vs_csm_has_official_chart(_chartId)
+{
+    if (_chartId == undefined || _chartId == "") return false;
+    if (vs_csm_official_chart_dir(_chartId) != "") return true;
+    var relDir = "Charts/" + string(_chartId) + "/";
+    if (directory_exists(relDir)) return true;
+    var steam = vs_csm_steam_root();
+    return steam != "" && directory_exists(steam + relDir);
+}
+
+function vs_csm_official_chart_dir(_chartId)
+{
+    if (_chartId == undefined || _chartId == "") return "";
+    var diffs = ["OPENING", "MIDDLE", "FINALE", "ENCORE", "PRELUDE"];
+    var i = 0;
+    repeat (array_length(diffs))
+    {
+        var p = vs_csm_official_vsb_path(_chartId, diffs[i]);
+        if (p != "")
+        {
+            // Strip "DIFF.vsb"
+            var cut = string_length(diffs[i]) + 4;
+            return string_copy(p, 1, string_length(p) - cut);
+        }
+        i++;
+    }
+    var relDir = "Charts/" + string(_chartId) + "/";
+    if (directory_exists(relDir)) return relDir;
+    var steam = vs_csm_steam_root();
+    if (steam != "" && directory_exists(steam + relDir))
+        return steam + relDir;
+    return "";
 }
 
 function vs_csm_root_listed(_roots, _dir)
@@ -250,6 +317,109 @@ function vs_csm_add_stream(_dir, _name)
     return a;
 }
 
+// Collect / free sprite_add + audio_create_stream handles from custom songs.
+// Callers must collect BEFORE rebuild and free AFTER a successful rebuild —
+// freeing first leaves dead handles in song_list if load_song_information fails.
+function vs_csm_try_free_sprite(_spr, _seen)
+{
+    if (_spr == undefined || _spr == -1) return;
+    if (_spr == song_generic) return;
+    var k = string(_spr);
+    if (variable_struct_exists(_seen, k)) return;
+    variable_struct_set(_seen, k, true);
+    if (!sprite_exists(_spr)) return;
+    try { sprite_delete(_spr); } catch (_e) {}
+}
+
+function vs_csm_try_free_stream(_snd, _seen)
+{
+    if (_snd == undefined || _snd == -1) return;
+    // Built-in assets are never audio_create_stream results; destroy is a no-op/throw.
+    var k = string(_snd);
+    if (variable_struct_exists(_seen, k)) return;
+    variable_struct_set(_seen, k, true);
+    try
+    {
+        if (audio_is_playing(_snd)) audio_stop_sound(_snd);
+    }
+    catch (_e0) {}
+    try { audio_destroy_stream(_snd); } catch (_e1) {}
+}
+
+function vs_csm_collect_song_assets(_song, _sprs, _auds)
+{
+    if (_song == undefined || !is_struct(_song)) return;
+    if (!variable_struct_exists(_song, "is_custom") || !_song.is_custom) return;
+    if (variable_struct_exists(_song, "jacket")) array_push(_sprs, _song.jacket);
+    if (variable_struct_exists(_song, "audio_id")) array_push(_auds, _song.audio_id);
+    if (variable_struct_exists(_song, "preview_id")) array_push(_auds, _song.preview_id);
+    if (variable_struct_exists(_song, "enc_data") && is_struct(_song.enc_data))
+    {
+        var enc = _song.enc_data;
+        if (variable_struct_exists(enc, "jacket")) array_push(_sprs, enc.jacket);
+        if (variable_struct_exists(enc, "audio_id")) array_push(_auds, enc.audio_id);
+        if (variable_struct_exists(enc, "preview_id")) array_push(_auds, enc.preview_id);
+    }
+}
+
+function vs_csm_collect_loaded_customs()
+{
+    var bag = { spr: [], aud: [] };
+    if (variable_global_exists("song_list") && is_array(global.song_list))
+    {
+        var i = 0;
+        repeat (array_length(global.song_list))
+        {
+            vs_csm_collect_song_assets(global.song_list[i], bag.spr, bag.aud);
+            i++;
+        }
+    }
+    if (variable_global_exists("shatter_list") && is_array(global.shatter_list))
+    {
+        var j = 0;
+        repeat (array_length(global.shatter_list))
+        {
+            vs_csm_collect_song_assets(global.shatter_list[j], bag.spr, bag.aud);
+            j++;
+        }
+    }
+    return bag;
+}
+
+function vs_csm_free_collected_customs(_bag)
+{
+    if (_bag == undefined || !is_struct(_bag)) return;
+    // Drop live refs before destroying streams those refs may point at.
+    if (variable_global_exists("loadaudio")) global.loadaudio = music_chart_desparola;
+    var seenSpr = {};
+    var seenAud = {};
+    var sprs = (variable_struct_exists(_bag, "spr") && is_array(_bag.spr)) ? _bag.spr : [];
+    var auds = (variable_struct_exists(_bag, "aud") && is_array(_bag.aud)) ? _bag.aud : [];
+    // Stop playback that may still reference streams we are about to destroy.
+    var ai0 = 0;
+    repeat (array_length(auds))
+    {
+        var a0 = auds[ai0];
+        if (a0 != undefined && a0 != -1)
+        {
+            try { if (audio_is_playing(a0)) audio_stop_sound(a0); } catch (_eStop) {}
+        }
+        ai0++;
+    }
+    var si = 0;
+    repeat (array_length(sprs))
+    {
+        vs_csm_try_free_sprite(sprs[si], seenSpr);
+        si++;
+    }
+    var ai = 0;
+    repeat (array_length(auds))
+    {
+        vs_csm_try_free_stream(auds[ai], seenAud);
+        ai++;
+    }
+}
+
 function vs_csm_add_jacket(_dir, _src)
 {
     if (_src != undefined && _src != "" && file_exists(_dir + _src))
@@ -423,6 +593,217 @@ function vs_csm_draw_diff_badge(_sprite, _diff_value, _x, _y)
     draw_set_valign(va);
 }
 
+// Shatter select inherits o_songselect (empty Other_25), so F3 / 五维 from
+// o_songselect_main never run. Reuse the same leaderboard object + tech-stat
+// globals GetSongStats fills.
+function vs_csm_shatter_diff_index(_song)
+{
+    if (_song == undefined) return 3;
+    var dn = string_upper(string(struct_get_fallback(_song, "difficulty_name", "ENCORE")));
+    if (dn == "OPENING") return 0;
+    if (dn == "MIDDLE") return 1;
+    if (dn == "FINALE") return 2;
+    if (dn == "PRELUDE") return 4;
+    return 3;
+}
+
+function vs_csm_shatter_stats_ensure()
+{
+    if (!variable_instance_exists(id, "song_stat_page")) song_stat_page = 0;
+    if (!variable_instance_exists(id, "song_stat_page_target")) song_stat_page_target = 0;
+    if (!variable_instance_exists(id, "stat_page_count")) stat_page_count = 2;
+    if (!variable_instance_exists(id, "song_stats_surf")) song_stats_surf = undefined;
+    if (!variable_instance_exists(id, "selected_song_stats") || !is_struct(selected_song_stats))
+        selected_song_stats = {};
+    if (!variable_instance_exists(id, "holding_sort")) holding_sort = 0;
+}
+
+function vs_csm_shatter_stats_free()
+{
+    if (!variable_instance_exists(id, "song_stats_surf")) return;
+    if (song_stats_surf != undefined && surface_exists(song_stats_surf))
+    {
+        try { surface_free(song_stats_surf); } catch (_e) {}
+    }
+    song_stats_surf = undefined;
+}
+
+function vs_csm_shatter_stats_sync()
+{
+    vs_csm_shatter_stats_ensure();
+    var keys = ["note", "tech", "speed", "multi", "fill", "gimmick"];
+    var i = 0;
+    repeat (array_length(keys))
+    {
+        var k = keys[i];
+        var g = variable_global_exists(k + "_stat") ? variable_global_get(k + "_stat") : 0;
+        variable_struct_set(selected_song_stats, k, vs_csm_safe_real(g, 0));
+        i++;
+    }
+}
+
+function vs_csm_shatter_stats_reload()
+{
+    if (!variable_instance_exists(id, "selected_song") || selected_song == undefined) return;
+    var dn = struct_get_fallback(selected_song, "difficulty_name", "ENCORE");
+    try { GetSongStats(selected_song, dn); } catch (_e0) { }
+    vs_csm_shatter_stats_sync();
+}
+
+function vs_csm_shatter_open_leaderboard()
+{
+    if (!variable_instance_exists(id, "selected_song") || selected_song == undefined) return;
+    if (!variable_instance_exists(id, "songs") || !is_array(songs) || array_length(songs) <= 0) return;
+    var any = false;
+    with (o_songselect_leaderboard)
+    {
+        if (is_active) any = true;
+    }
+    if (any) return;
+    play_se(select);
+    var d = vs_csm_shatter_diff_index(selected_song);
+    // Shatter has no freeplay difficulty bar (y 14–33), so the list starts at
+    // top_trim_y=14. Freeplay leaderboard parks at 35 / height 130.
+    var py = 14;
+    var ph = 152;
+    var lb = instance_create_depth(0, py - ph, depth - 1, o_songselect_leaderboard,
+    {
+        song: selected_song,
+        difficulty: d,
+        panel_y: py,
+        panel_h: ph,
+        // song_shatter is only true in-play; force the shatter token/sha path
+        // so F3 never falls through to freeplay ENCORE (API 404 on LEGACY/SHATTER).
+        vs_lb_force_shatter: true
+    });
+    lb.target_y = py;
+    is_selecting = false;
+}
+
+function vs_csm_shatter_stats_input()
+{
+    vs_csm_shatter_stats_ensure();
+    var any_lb = false;
+    with (o_songselect_leaderboard)
+    {
+        if (is_active) any_lb = true;
+    }
+    // Same binding freeplay uses for F3 leaderboard (input 19).
+    if (input_check_pressed(19) && holding_sort < 15)
+        vs_csm_shatter_open_leaderboard();
+    // Same binding freeplay uses to cycle 五维 / info pages (input 8).
+    if (!any_lb && input_check_pressed(8))
+    {
+        play_se(sfx_note_hit);
+        song_stat_page_target = (song_stat_page_target + stat_page_count + (input_check(10) ? -1 : 1)) % stat_page_count;
+    }
+    var i = 1;
+    repeat (stat_page_count)
+    {
+        if (keyboard_check_pressed(ord(string(i))))
+        {
+            play_se(sfx_note_hit);
+            song_stat_page_target = i - 1;
+        }
+        i++;
+    }
+}
+
+function vs_csm_shatter_stats_draw()
+{
+    vs_csm_shatter_stats_ensure();
+    song_stat_page = lerp(song_stat_page, song_stat_page_target, 0.2);
+    if (abs(song_stat_page - song_stat_page_target) < 0.01)
+        song_stat_page = song_stat_page_target;
+    var keys = ["note", "tech", "speed", "multi", "fill", "gimmick"];
+    var ki = 0;
+    repeat (array_length(keys))
+    {
+        var k = keys[ki];
+        var cur = variable_struct_exists(selected_song_stats, k) ? variable_struct_get(selected_song_stats, k) : 0;
+        var want = variable_global_exists(k + "_stat") ? variable_global_get(k + "_stat") : cur;
+        variable_struct_set(selected_song_stats, k, lerp(vs_csm_safe_real(cur, 0), vs_csm_safe_real(want, 0), 0.2));
+        ki++;
+    }
+    // Freeplay draws tech numbers at page_x+120 (past the 111px page). Pad the
+    // surface so 2-page shatter still has room; blit width matches freeplay
+    // (111 + openness) so those digits are not clipped.
+    var surf_w = 111 * max(1, stat_page_count) + 24;
+    if (!surface_exists(song_stats_surf) || surface_get_width(song_stats_surf) != surf_w)
+    {
+        if (surface_exists(song_stats_surf)) surface_free(song_stats_surf);
+        song_stats_surf = surface_create(surf_w, 46);
+    }
+    surface_target(song_stats_surf);
+    draw_clear_alpha(c_black, 0);
+    draw_set_font(global.default_font);
+    // Page 0: record strip (shatter Draw used to hard-code this).
+    var page_x = 0;
+    var section_headers = ["RECORD", "COMBO", "BPM", "NOTES"];
+    var section_colors = [4500479, 4521945, 16757828, 13059327];
+    var bpm = selected_song != undefined ? struct_get_fallback(selected_song, "bpm_display", "") : "";
+    var section_values = [round(selected_song_score), selected_song_combo_record, bpm, selected_song_notes];
+    var i = 0;
+    repeat (4)
+    {
+        var text_y = 3 + (i * 10);
+        draw_set_halign(fa_left);
+        draw_set_color(section_colors[i]);
+        draw_text(page_x + 4, text_y, section_headers[i]);
+        draw_set_color(c_white);
+        draw_set_halign(fa_right);
+        draw_text(page_x + 107, text_y, section_values[i]);
+        i++;
+    }
+    // Page 1: 五维 — same layout/font as freeplay o_songselect_main.
+    page_x = 111;
+    section_headers = ["CHIP", "TECH", "STREAM", "CHORD", "BURST", "GIMMICK"];
+    var section_keys = ["note", "tech", "speed", "multi", "fill", "gimmick"];
+    var gimmick_on = variable_global_exists("gimmick_stat") && global.gimmick_stat > 0;
+    var section_amount = array_length(section_headers) - (gimmick_on ? 0 : 1);
+    i = 0;
+    repeat (section_amount)
+    {
+        var ty = gimmick_on ? (3 + (i * 7)) : (3 + (i * 8));
+        if (sprite_exists(sp_techstats2025))
+            draw_sprite(sp_techstats2025, gimmick_on ? 0 : 1, page_x + 4, 3);
+        draw_set_halign(fa_left);
+        draw_set_color(c_white);
+        draw_set_halign(fa_right);
+        // techstatfont is an instance var on o_songselect (not global).
+        if (variable_instance_exists(id, "techstatfont"))
+            draw_set_font(techstatfont);
+        var gv = variable_global_exists(section_keys[i] + "_stat") ? variable_global_get(section_keys[i] + "_stat") : 0;
+        draw_text(page_x + 120, ty, round(vs_csm_safe_real(gv, 0)));
+        draw_set_font(global.default_font);
+        var val = variable_struct_exists(selected_song_stats, section_keys[i])
+            ? vs_csm_safe_real(variable_struct_get(selected_song_stats, section_keys[i]), 0) : 0;
+        var max_val = 200;
+        if (val > max_val)
+        {
+            var val2 = max(0, val - 200);
+            draw_set_color(make_color_hsv((current_time / 2) % 255, 200, 255));
+            draw_rectangle(page_x + 42, ty, page_x + 42 + ((47 * min(val, max_val)) / 200), ty + 4, false);
+            draw_set_color(c_white);
+            draw_rectangle(page_x + 42, ty, page_x + 42 + ((47 * min(val2, max_val)) / 200), ty + 4, false);
+        }
+        else
+        {
+            draw_set_color(make_color_hsv(55 + (200 * (val / max_val)), 200, 255));
+            draw_rectangle(page_x + 42, ty, page_x + 42 + ((47 * min(val, max_val)) / 200), ty + 4, false);
+        }
+        i++;
+    }
+    surface_untarget();
+    var tech_x = round(song_info_x) + 1;
+    var openness = 111 * song_stat_page;
+    draw_surface_part(song_stats_surf, openness, 0, 111 + openness, 46, tech_x, 120);
+    draw_set_halign(fa_left);
+    draw_set_valign(fa_top);
+    draw_set_font(global.default_font);
+    draw_set_color(c_white);
+}
+
 function vs_csm_play_log(_msg)
 {
     var line = "VS PLAY: " + string(_msg);
@@ -551,16 +932,21 @@ function vs_csm_start_song_guard(_song, _diffIdx)
     var want = (is_real(_diffIdx) && _diffIdx >= 0 && _diffIdx < 5) ? names[_diffIdx] : string(_diffIdx);
     var aud = song_get_info(_song, "audio_id", _diffIdx);
     var jk = song_get_info(_song, "jacket", _diffIdx);
-    vs_csm_play_log("start chart=" + string(struct_get_fallback(_song, "chart_id", "?"))
+    var cid = string(struct_get_fallback(_song, "chart_id", "?"));
+    var vsb = vs_csm_official_vsb_path(cid, want);
+    vs_csm_play_log("start chart=" + cid
         + " idx=" + string(_diffIdx)
         + " want=" + want
         + " dir=" + string(loadDir)
         + " vsc=" + string(file_exists(loadDir + want + ".vsc"))
+        + " vsb=" + string(vsb != "")
         + " audio=" + string(aud) + " ok=" + string(vs_csm_asset_ok_audio(aud))
         + " jacket=" + string(jk) + " ok=" + string(vs_csm_asset_ok_sprite(jk))
         + " bpm=" + string(struct_get_fallback(_song, "bpm_display", ""))
         + " encore=" + string(struct_get_fallback(_song, "has_encore", false)));
-    if (variable_struct_exists(_song, "is_custom"))
+    // Custom Server: always GM audio. Official charts used to skip force_gm
+    // (no is_custom) and then hit precise_audio / CG with a bad Charts path.
+    if (variable_struct_exists(_song, "is_custom") || vs_online_is_custom())
         vs_csm_force_gm_audio();
     if (!vs_csm_asset_ok_audio(global.loadaudio))
     {
@@ -886,6 +1272,38 @@ function vs_csm_song_is_custom(_id)
     return s != undefined && s != 0 && variable_struct_exists(s, "is_custom");
 }
 
+// Unique custom_highscore section for shatter rows. chart_id alone collides when
+// two folders share it (ftv2026s10 + Tanshe both chart_id=Tanshe) — unplayed
+// entries then show the other's VS.
+function vs_csm_shatter_folder_name(_song)
+{
+    if (_song == undefined) return "";
+    var path = string(struct_get_fallback(_song, "chart_path", ""));
+    if (path == "") return string(struct_get_fallback(_song, "chart_id", ""));
+    path = string_replace_all(path, "\\", "/");
+    while (string_length(path) > 0 && string_char_at(path, string_length(path)) == "/")
+        path = string_copy(path, 1, string_length(path) - 1);
+    var slash = string_last_pos("/", path);
+    if (slash > 0) return string_copy(path, slash + 1, string_length(path) - slash);
+    return path;
+}
+
+function vs_csm_shatter_hs_section(_song)
+{
+    if (_song == undefined) return "";
+    var folder = vs_csm_shatter_folder_name(_song);
+    if (folder != "") return "sh_" + folder;
+    return "sh_" + string(struct_get_fallback(_song, "chart_id", "")) + "_" + string(struct_get_fallback(_song, "song_id", 0));
+}
+
+function vs_csm_shatter_hs_row(_song_id)
+{
+    if (!variable_global_exists("highscores") || _song_id == undefined || !is_real(_song_id) || _song_id < 0)
+        return undefined;
+    if (_song_id >= array_length(global.highscores.shatter)) return undefined;
+    return global.highscores.shatter[_song_id];
+}
+
 function vs_csm_hs_diff_index(_diff)
 {
     var d = string_upper(string(_diff));
@@ -979,12 +1397,91 @@ function vs_csm_hs_store_combo(_id, _diff, _combo)
     save_highscores();
 }
 
-// Startup sync: pull /scores/me into custom_highscore for download-manager
-// charts that match the server catalog. Skips:
+function vs_csm_hs_empty_row()
+{
+    return { score: 0, game_score: 0, max_combo: 0, lamp: 0, game_perc: 0 };
+}
+
+// custom_highscore: local/WIP charts persist here; tracked published charts also
+// get server PBs merged in at startup (found:true overwrites memory + file).
+function vs_csm_custom_hs_wipe()
+{
+    var path = working_directory + "custom_highscore";
+    if (file_exists(path))
+        file_delete(path);
+}
+
+function vs_csm_custom_hs_write_row_ini(_sec, _diff, _row)
+{
+    if (_sec == undefined || _sec == "" || _diff == undefined || _diff == "") return;
+    if (_row == undefined) return;
+    ini_write_real(_sec, _diff, vs_csm_row_score(_row));
+    ini_write_real(_sec, _diff + "_GAME", real(struct_get_fallback(_row, "game_score", 0)));
+    ini_write_real(_sec, _diff + "_MAXCOMBO", real(struct_get_fallback(_row, "max_combo", 0)));
+    ini_write_real(_sec, _diff + "_COMBO", real(struct_get_fallback(_row, "lamp", 0)));
+    ini_write_real(_sec, _diff + "_GAMEPERC", real(struct_get_fallback(_row, "game_perc", 0)));
+}
+
+function vs_csm_custom_hs_sync_at_load_row(_tgt, _row)
+{
+    if (_tgt == undefined || _row == undefined) return;
+    variable_struct_set(_tgt, "score", vs_csm_row_score(_row));
+    variable_struct_set(_tgt, "game_score", variable_struct_get(_row, "game_score"));
+    variable_struct_set(_tgt, "max_combo", variable_struct_get(_row, "max_combo"));
+    variable_struct_set(_tgt, "lamp", variable_struct_get(_row, "lamp"));
+    variable_struct_set(_tgt, "game_perc", variable_struct_get(_row, "game_perc"));
+}
+
+function vs_csm_custom_hs_write_memory()
+{
+    if (!variable_global_exists("highscores") || !variable_global_exists("song_list")) return;
+    var diff_names = ["OPENING", "MIDDLE", "FINALE", "ENCORE", "PRELUDE"];
+    var i = 0;
+    repeat (array_length(global.highscores.normal))
+    {
+        if (i < array_length(global.song_list) && struct_exists(global.song_list[i], "is_custom"))
+        {
+            var cid = global.song_list[i].chart_id;
+            var d = 0;
+            repeat (5)
+            {
+                if (d < array_length(global.highscores.normal[i]))
+                {
+                    var row = global.highscores.normal[i][d];
+                    vs_csm_custom_hs_write_row_ini(cid, diff_names[d], row);
+                    if (variable_global_exists("highscores_at_load")
+                        && i < array_length(global.highscores_at_load.normal)
+                        && d < array_length(global.highscores_at_load.normal[i]))
+                        vs_csm_custom_hs_sync_at_load_row(global.highscores_at_load.normal[i][d], row);
+                }
+                d++;
+            }
+        }
+        i++;
+    }
+    if (!variable_global_exists("shatter_list")) return;
+    i = 0;
+    repeat (array_length(global.highscores.shatter))
+    {
+        if (i < array_length(global.shatter_list) && struct_exists(global.shatter_list[i], "is_custom"))
+        {
+            var song = global.shatter_list[i];
+            var sec = vs_csm_shatter_hs_section(song);
+            var row = global.highscores.shatter[i];
+            vs_csm_custom_hs_write_row_ini(sec, song.difficulty_name, row);
+            if (variable_global_exists("highscores_at_load") && i < array_length(global.highscores_at_load.shatter))
+                vs_csm_custom_hs_sync_at_load_row(global.highscores_at_load.shatter[i], row);
+        }
+        i++;
+    }
+}
+
+// Startup sync: batch POST /charts/scores/me/lookup → overwrite in-memory PBs for
+// hits, then rewrite custom_highscore with only those rows. Skips:
 //   - untracked local customs (no .vs_download.json)
 //   - charts flagged needsUpdate (published update OR local edits / WIP)
-// Only writes when the server has a score for this exact local sha1.
-// Failures and misses leave local alone. Never touches highscore_table.
+// Server found:true overwrites tracked rows; local-only rows stay in custom_highscore.
+// Never touches highscore_table.
 function vs_csm_chart_has_pending_update(_chartId)
 {
     if (_chartId == undefined || _chartId == "") return false;
@@ -1001,6 +1498,18 @@ function vs_csm_chart_has_pending_update(_chartId)
     return false;
 }
 
+function vs_csm_scores_merge_invalidate()
+{
+    // Drop in-flight PB merges on Steam/Custom hot-switch so a late HTTP
+    // reply cannot write custom scores into the other mode's highscore table.
+    if (variable_global_exists("vs_csm_merge_seq") && is_real(global.vs_csm_merge_seq))
+        global.vs_csm_merge_seq += 1;
+    else
+        global.vs_csm_merge_seq = 1;
+    global.vs_csm_merge = undefined;
+    global.vs_csm_merge_pending = false;
+}
+
 function vs_csm_scores_merge_update_ready()
 {
     // Wait for the one-shot check-updates pass so needsUpdate is known.
@@ -1008,8 +1517,159 @@ function vs_csm_scores_merge_update_ready()
     return variable_struct_exists(global.vs_auto, "done") && global.vs_auto.done;
 }
 
+function vs_csm_merge_server_score_ok(_v)
+{
+    if (!is_real(_v) || _v != _v || _v < 0) return false;
+    if (_v > 1010000) return false;
+    return true;
+}
+
+function vs_csm_custom_hs_scrub_phantoms()
+{
+    var n = 0;
+    var changed = false;
+    var i = 0;
+    var d = 0;
+    var row = undefined;
+    var sc = 0;
+    var g = 0;
+    if (!variable_global_exists("highscores") || !variable_global_exists("song_list")) return 0;
+    repeat (array_length(global.song_list))
+    {
+        if (variable_struct_exists(global.song_list[i], "is_custom"))
+        {
+            if (i < array_length(global.highscores.normal))
+            {
+                d = 0;
+                repeat (5)
+                {
+                    if (d < array_length(global.highscores.normal[i]))
+                    {
+                        row = global.highscores.normal[i][d];
+                        if (row != undefined)
+                        {
+                            sc = vs_csm_row_score(row);
+                            g = variable_struct_get(row, "game_score");
+                            if (!vs_csm_merge_server_score_ok(sc)
+                                || (is_real(g) && g > 0 && g < 5000 && sc > 500000))
+                            {
+                                variable_struct_set(row, "score", 0);
+                                changed = true;
+                                n++;
+                            }
+                        }
+                    }
+                    d++;
+                }
+            }
+        }
+        i++;
+    }
+    if (variable_global_exists("shatter_list"))
+    {
+        i = 0;
+        repeat (array_length(global.shatter_list))
+        {
+            if (variable_struct_exists(global.shatter_list[i], "is_custom")
+                && i < array_length(global.highscores.shatter))
+            {
+                row = global.highscores.shatter[i];
+                if (row != undefined)
+                {
+                    sc = vs_csm_row_score(row);
+                    g = variable_struct_get(row, "game_score");
+                    if (!vs_csm_merge_server_score_ok(sc)
+                        || (is_real(g) && g > 0 && g < 5000 && sc > 500000))
+                    {
+                        variable_struct_set(row, "score", 0);
+                        changed = true;
+                        n++;
+                    }
+                }
+            }
+            i++;
+        }
+    }
+    if (changed) save_highscores();
+    return n;
+}
+
+function vs_csm_scores_merge_lamp_from_clear(_ct)
+{
+    if (!is_real(_ct)) return undefined;
+    var c = floor(_ct);
+    // Lamp / _COMBO: 0=none, 1=full combo, 2=critical — use reals; UnknownEnum
+    // is not available on oCoroutineManager during HTTP async callbacks.
+    if (c >= 2) return 2;
+    if (c >= 1) return 1;
+    return 0;
+}
+
+function vs_csm_scores_merge_should_legacy(_status)
+{
+    if (!is_real(_status)) return true;
+    var s = floor(_status);
+    if (s == 404 || s == 501) return true;
+    if (s == 429 || s == 500 || s == 502 || s == 503 || s == 504) return false;
+    if (s <= 0) return false;
+    return true;
+}
+
+function vs_csm_scores_merge_begin_legacy(_start)
+{
+    if (!vs_csm_scores_merge_alive()) return;
+    var st = global.vs_csm_merge;
+    st.legacy = true;
+    st.legacy_i = _start;
+    st.batch_retries = 0;
+    vs_csm_scores_merge_next();
+}
+
+function vs_csm_scores_merge_batch_retry()
+{
+    vs_csm_scores_merge_next();
+}
+
+function vs_csm_scores_merge_schedule_batch_retry()
+{
+    if (!vs_csm_scores_merge_alive()) return;
+    var st = global.vs_csm_merge;
+    var retries = variable_struct_exists(st, "batch_retries") ? st.batch_retries : 0;
+    if (retries >= 3)
+    {
+        var bi = variable_struct_exists(st, "batch_i") ? st.batch_i : 0;
+        var bs = variable_struct_exists(st, "batch_size") ? st.batch_size : 500;
+        vs_csm_scores_merge_begin_legacy(bi * bs);
+        return;
+    }
+    st.batch_retries = retries + 1;
+    call_later(30 * (2 + retries), time_source_units_frames, vs_csm_scores_merge_batch_retry);
+}
+
+function vs_csm_scores_merge_on_complete()
+{
+    if (instance_exists(o_songselect_main))
+    {
+        with (o_songselect_main)
+        {
+            if (variable_instance_exists(id, "load_selected_song_info"))
+                load_selected_song_info();
+        }
+    }
+    if (instance_exists(o_songselect_shatter))
+    {
+        with (o_songselect_shatter)
+        {
+            if (variable_instance_exists(id, "load_selected_song_info"))
+                load_selected_song_info();
+        }
+    }
+}
+
 function vs_csm_scores_merge_start()
 {
+    if (vs_csm_scores_merge_alive()) return;
+    if (!vs_online_scores_sync_ok()) return;
     if (!vs_online_is_custom() || !vs_online_is_account()) return;
     if (!variable_global_exists("highscores") || !variable_global_exists("song_list")) return;
     if (!vs_csm_scores_merge_update_ready())
@@ -1029,12 +1689,7 @@ function vs_csm_scores_merge_start()
         if (vs_csm_chart_has_pending_update(song.chart_id)) continue;
         for (var d = 0; d < 5; d++)
         {
-            var row = undefined;
-            if (i < array_length(global.highscores.normal) && d < array_length(global.highscores.normal[i]))
-                row = global.highscores.normal[i][d];
             var sha = vs_online_chart_sha1(song.chart_id, diffs[d]);
-            var loc = vs_csm_row_score(row);
-            // Need a real chart file sha — scores/me is versioned by sha1.
             if (sha == undefined || sha == "") continue;
             array_push(jobs,
             {
@@ -1044,7 +1699,7 @@ function vs_csm_scores_merge_start()
                 chart_id: song.chart_id,
                 diff: diffs[d],
                 sha1: sha,
-                local_score: loc
+                hs_section: song.chart_id
             });
         }
     }
@@ -1056,9 +1711,7 @@ function vs_csm_scores_merge_start()
             if (sh == undefined || !variable_struct_exists(sh, "is_custom")) continue;
             if (!vs_dlmgr_tracked(sh.chart_id)) continue;
             if (vs_csm_chart_has_pending_update(sh.chart_id)) continue;
-            var srow = (s < array_length(global.highscores.shatter)) ? global.highscores.shatter[s] : undefined;
             var sha2 = vs_online_chart_sha1(sh.chart_id, sh.difficulty_name);
-            var loc2 = vs_csm_row_score(srow);
             if (sha2 == undefined || sha2 == "") continue;
             array_push(jobs,
             {
@@ -1068,7 +1721,7 @@ function vs_csm_scores_merge_start()
                 chart_id: sh.chart_id,
                 diff: sh.difficulty_name,
                 sha1: sha2,
-                local_score: loc2
+                hs_section: vs_csm_shatter_hs_section(sh)
             });
         }
     }
@@ -1077,12 +1730,23 @@ function vs_csm_scores_merge_start()
     if (variable_global_exists("vs_csm_merge_seq") && is_real(global.vs_csm_merge_seq))
         seq = global.vs_csm_merge_seq + 1;
     global.vs_csm_merge_seq = seq;
-    global.vs_csm_merge = { jobs: jobs, idx: 0, dirty: [], seq: seq };
+    global.vs_csm_merge =
+    {
+        jobs: jobs,
+        batch_i: 0,
+        batch_size: 500,
+        legacy_i: 0,
+        legacy: false,
+        batch_retries: 0,
+        dirty: [],
+        seq: seq
+    };
     vs_csm_scores_merge_next();
 }
 
 function vs_csm_scores_merge_alive()
 {
+    if (!vs_online_is_custom()) return false;
     if (!variable_global_exists("vs_csm_merge") || global.vs_csm_merge == undefined) return false;
     if (!variable_global_exists("vs_csm_merge_seq")) return false;
     var st = global.vs_csm_merge;
@@ -1093,21 +1757,43 @@ function vs_csm_scores_merge_next()
 {
     if (!vs_csm_scores_merge_alive()) return;
     var st = global.vs_csm_merge;
-    if (st.idx >= array_length(st.jobs))
+    if (variable_struct_exists(st, "legacy") && st.legacy)
+    {
+        if (st.legacy_i >= array_length(st.jobs))
+        {
+            vs_csm_scores_merge_flush();
+            return;
+        }
+        var leg = st.jobs[st.legacy_i];
+        vs_online_get_my_chart_score(leg.chart_id, leg.diff, leg.sha1, vs_csm_scores_merge_legacy_done);
+        return;
+    }
+    var jobs = st.jobs;
+    var bs = 500;
+    if (variable_struct_exists(st, "batch_size")) bs = st.batch_size;
+    var bi = 0;
+    if (variable_struct_exists(st, "batch_i")) bi = st.batch_i;
+    var start = bi * bs;
+    if (start >= array_length(jobs))
     {
         vs_csm_scores_merge_flush();
         return;
     }
-    var job = st.jobs[st.idx];
-    vs_online_get_my_chart_score(job.chart_id, job.diff, job.sha1, vs_csm_scores_merge_done);
+    var batchEnd = start + bs;
+    if (batchEnd > array_length(jobs)) batchEnd = array_length(jobs);
+    var slice = array_create(0);
+    for (var i = start; i < batchEnd; i++)
+        array_push(slice, jobs[i]);
+    vs_online_lookup_my_chart_scores(slice, vs_csm_scores_merge_batch_done);
 }
 
-function vs_csm_scores_merge_apply(_job, _server)
+function vs_csm_scores_merge_apply(_job, _server, _data)
 {
     if (_job == undefined) return;
     if (_server == undefined || !is_real(_server)) _server = 0;
     _server = floor(real(_server));
     if (_server < 0) _server = 0;
+    if (!vs_csm_merge_server_score_ok(_server)) return;
 
     var row = undefined;
     var at = undefined;
@@ -1131,40 +1817,52 @@ function vs_csm_scores_merge_apply(_job, _server)
     }
     if (row == undefined) return;
 
-    var cur = vs_csm_row_score(row);
-    if (cur == _server) return;
-
     variable_struct_set(row, "score", _server);
     if (at != undefined) variable_struct_set(at, "score", _server);
+
+    if (_data != undefined)
+    {
+        if (variable_struct_exists(_data, "exScore"))
+        {
+            var ex = _data.exScore;
+            if (is_real(ex) && ex >= 0)
+            {
+                ex = floor(ex);
+                variable_struct_set(row, "game_score", ex);
+                if (at != undefined) variable_struct_set(at, "game_score", ex);
+            }
+        }
+        if (variable_struct_exists(_data, "clearType"))
+        {
+            var lp = vs_csm_scores_merge_lamp_from_clear(_data.clearType);
+            if (lp != undefined)
+            {
+                variable_struct_set(row, "lamp", lp);
+                if (at != undefined) variable_struct_set(at, "lamp", lp);
+            }
+        }
+    }
 
     if (!vs_csm_scores_merge_alive()) return;
     var st = global.vs_csm_merge;
     if (!variable_struct_exists(st, "dirty") || !is_array(st.dirty)) st.dirty = [];
-    array_push(st.dirty, { chart_id: _job.chart_id, diff: _job.diff, score: _server });
+    var sec = variable_struct_exists(_job, "hs_section") ? string(_job.hs_section) : string(_job.chart_id);
+    array_push(st.dirty,
+    {
+        hs_section: sec,
+        diff: _job.diff,
+        score: _server
+    });
 }
 
 function vs_csm_scores_merge_flush()
 {
     if (!vs_csm_scores_merge_alive()) return;
-    var st = global.vs_csm_merge;
-    var dirty = variable_struct_exists(st, "dirty") ? st.dirty : undefined;
-    if (dirty == undefined || !is_array(dirty) || array_length(dirty) <= 0)
-    {
-        global.vs_csm_merge = undefined;
-        return;
-    }
+    vs_csm_custom_hs_wipe();
     try
     {
         ini_open(working_directory + "custom_highscore");
-        for (var i = 0; i < array_length(dirty); i++)
-        {
-            var e = dirty[i];
-            if (e == undefined) continue;
-            var cid = string(struct_get_fallback(e, "chart_id", ""));
-            var diff = string(struct_get_fallback(e, "diff", ""));
-            if (cid == "" || diff == "") continue;
-            ini_write_real(cid, diff, real(struct_get_fallback(e, "score", 0)));
-        }
+        vs_csm_custom_hs_write_memory();
         ini_close();
     }
     catch (_e)
@@ -1172,23 +1870,75 @@ function vs_csm_scores_merge_flush()
         try { ini_close(); } catch (_e2) { }
     }
     global.vs_csm_merge = undefined;
+    vs_csm_scores_merge_on_complete();
 }
 
-function vs_csm_scores_merge_done(_ok, _data, _status)
+function vs_csm_scores_merge_process_hit(_job, _data)
+{
+    if (_job == undefined || _data == undefined) return;
+    if (!variable_struct_exists(_data, "found") || !_data.found) return;
+    var server_ = variable_struct_get(_data, "score");
+    if (server_ == undefined || !is_real(server_)) server_ = 0;
+    vs_csm_scores_merge_apply(_job, server_, _data);
+}
+
+function vs_csm_scores_merge_batch_done(_ok, _data, _status)
 {
     if (!vs_csm_scores_merge_alive()) return;
     var st = global.vs_csm_merge;
-    if (st.idx >= array_length(st.jobs)) return;
-    var job = st.jobs[st.idx];
-    // Only overwrite when the server has a PB for this exact local sha1.
-    // Miss / HTTP failure / WIP sha: leave local alone (silent).
-    if (_ok && _data != undefined && variable_struct_exists(_data, "found") && _data.found)
+    var jobs = st.jobs;
+    var bs = 500;
+    if (variable_struct_exists(st, "batch_size")) bs = st.batch_size;
+    var bi = 0;
+    if (variable_struct_exists(st, "batch_i")) bi = st.batch_i;
+    var start = bi * bs;
+    var sliceLen = 0;
+    if (start < array_length(jobs))
     {
-        var server_ = variable_struct_get(_data, "score");
-        if (server_ != undefined && is_real(server_))
-            vs_csm_scores_merge_apply(job, server_);
+        var batchEnd = start + bs;
+        if (batchEnd > array_length(jobs)) batchEnd = array_length(jobs);
+        sliceLen = batchEnd - start;
+    }
+    if (!_ok || _data == undefined || !variable_struct_exists(_data, "items"))
+    {
+        if (vs_csm_scores_merge_should_legacy(_status))
+            vs_csm_scores_merge_begin_legacy(start);
+        else
+            vs_csm_scores_merge_schedule_batch_retry();
+        return;
+    }
+    var items = _data.items;
+    if (!is_array(items) || array_length(items) != sliceLen)
+    {
+        vs_csm_scores_merge_begin_legacy(start);
+        return;
+    }
+    st.batch_retries = 0;
+    for (var i = 0; i < sliceLen; i++)
+        vs_csm_scores_merge_process_hit(jobs[start + i], items[i]);
+    if (!vs_csm_scores_merge_alive()) return;
+    st.batch_i += 1;
+    vs_csm_scores_merge_next();
+}
+
+function vs_csm_scores_merge_legacy_done(_ok, _data, _status)
+{
+    if (!vs_csm_scores_merge_alive()) return;
+    var st = global.vs_csm_merge;
+    // GET /charts/scores/me returns the score row directly (no found wrapper).
+    // Normalize so process_hit matches the batch lookup item shape.
+    if (st.legacy_i < array_length(st.jobs) && _ok && _data != undefined)
+    {
+        if (!variable_struct_exists(_data, "found"))
+        {
+            var sc = 0;
+            if (variable_struct_exists(_data, "score"))
+                sc = real(_data.score);
+            _data.found = vs_csm_merge_server_score_ok(sc) && sc > 0;
+        }
+        vs_csm_scores_merge_process_hit(st.jobs[st.legacy_i], _data);
     }
     if (!vs_csm_scores_merge_alive()) return;
-    st.idx += 1;
+    st.legacy_i += 1;
     vs_csm_scores_merge_next();
 }

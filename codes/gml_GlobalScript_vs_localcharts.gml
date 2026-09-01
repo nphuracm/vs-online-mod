@@ -373,10 +373,21 @@ function vs_localcharts_pack_pos_by_id(_pack_id)
 //     so freshly downloaded / removed charts take effect in the select.
 function vs_localcharts_refresh()
 {
+    // Snapshot old custom handles, rebuild, then free — never free-before-load
+    // (a failed rebuild would leave song_list pointing at deleted sprites).
+    try { vs_media_stop_preview(); } catch (_ePv) {}
+    var oldAssets = { spr: [], aud: [] };
+    try { oldAssets = vs_csm_collect_loaded_customs(); }
+    catch (_eCol) { show_debug_message("VS LocalCharts: collect customs failed -> " + string(_eCol)); }
     // load_song_information rebuilds song_list then CustomSongReader appends once.
     vs_songstore_clear_save_songs();
+    var loadOk = true;
     try { load_song_information(); }
-    catch (_e) { show_debug_message("VS LocalCharts: song reload failed -> " + string(_e)); }
+    catch (_e)
+    {
+        loadOk = false;
+        show_debug_message("VS LocalCharts: song reload failed -> " + string(_e));
+    }
     try { create_song_packs(); }
     catch (_e2) { show_debug_message("VS LocalCharts: pack rebuild failed -> " + string(_e2)); }
     try { load_highscores(); }
@@ -384,6 +395,11 @@ function vs_localcharts_refresh()
     try { process_song_unlocks(); }
     catch (_e4) { show_debug_message("VS LocalCharts: unlock rebuild failed -> " + string(_e4)); }
     vs_lobby_unlock_pad();
+    if (loadOk)
+    {
+        try { vs_csm_free_collected_customs(oldAssets); }
+        catch (_eFree) { show_debug_message("VS LocalCharts: free customs failed -> " + string(_eFree)); }
+    }
 }
 
 // Jump into the song select with a chart focused (used from both the download
@@ -553,7 +569,7 @@ function vs_localcharts_auto_check()
     {
         st.done = true;
         global.vs_updates_available = [];
-        vs_csm_scores_merge_start();
+        vs_online_scores_merge_when_ready();
         return;
     }
     var body = {};
@@ -595,5 +611,5 @@ function vs_localcharts_auto_done(_ok, _data, _status)
     st.updates = updates;
     global.vs_updates_available = updates;
     show_debug_message("VS Online: auto update check done - " + string(array_length(updates)) + " chart(s) need server updates.");
-    vs_csm_scores_merge_start();
+    vs_online_scores_merge_when_ready();
 }

@@ -52,6 +52,8 @@ function vs_lobby_browser_st()
 function vs_lobby_browser_boot()
 {
     if (!vs_lobby_browser_active()) return;
+    if (variable_global_exists("op_autoplay"))
+        global.hadAutoplay = global.op_autoplay;
     var st = vs_lobby_browser_st();
     st.focus = 0;
     st.top_i = 0;
@@ -95,11 +97,19 @@ function vs_lobby_browser_filter_name(_f)
 function vs_lobby_browser_row_joinable(_row)
 {
     if (_row == undefined || !is_struct(_row)) return false;
-    var started = variable_struct_exists(_row, "started") && _row.started;
-    var cur = variable_struct_exists(_row, "memberCount") ? floor(_row.memberCount) : 0;
-    var mx = variable_struct_exists(_row, "maxMembers") ? floor(_row.maxMembers) : 0;
-    if (mx <= 0) mx = 8;
-    return (!started) && (cur < mx);
+    if (variable_struct_exists(_row, "joinable"))
+        return _row.joinable;
+    return false;
+}
+
+function vs_lobby_browser_row_member_count(_row)
+{
+    if (_row == undefined || !is_struct(_row)) return "0";
+    if (variable_struct_exists(_row, "connectedMemberCount"))
+        return string(floor(_row.connectedMemberCount));
+    if (variable_struct_exists(_row, "memberCount"))
+        return string(floor(_row.memberCount));
+    return "0";
 }
 
 function vs_lobby_browser_filtered()
@@ -309,7 +319,8 @@ function vs_lobby_browser_leave_landing()
     with (obj_multiplayer_lobby)
     {
         global.multiplayerLobby = false;
-        global.op_autoplay = global.hadAutoplay;
+        if (variable_global_exists("hadAutoplay"))
+            global.op_autoplay = global.hadAutoplay;
         global.hadAutoplay = undefined;
         audio_stop_all();
         play_se(sfx_songsel_beginsong);
@@ -652,7 +663,7 @@ function vs_lobby_browser_draw()
                 draw_set_halign(fa_left);
                 var host = variable_struct_exists(row, "hostName") ? string(row.hostName) : "?";
                 if (string_length(host) > 12) host = string_copy(host, 1, 11) + ".";
-                var cur = variable_struct_exists(row, "memberCount") ? string(floor(row.memberCount)) : "0";
+                var cur = vs_lobby_browser_row_member_count(row);
                 var mx = variable_struct_exists(row, "maxMembers") ? string(floor(row.maxMembers)) : "?";
                 var invite = "";
                 if (variable_struct_exists(row, "code")) invite = string(variable_struct_get(row, "code"));

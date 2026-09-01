@@ -18,15 +18,17 @@
 //
 // Config file: <game save dir>/vsonline   (JSON, no extension)
 // {
-//   "server": "https://online-api.vividstasis.cn", // REST / API base URL
-//   "frontend": "https://online.vividstasis.cn",   // device-flow / account website
-//   "ws": "wss://online-api.vividstasis.cn",       // optional lobby WS (derived from server if omitted)
+//   "server": "https://test-api.8mi.tech", // REST / API base URL
+//   "frontend": "https://online-test.8mi.tech",   // device-flow / account website
+//   "ws": "wss://test-api.8mi.tech",       // optional lobby WS (derived from server if omitted)
 //   "playerId": "...",                        // filled in by M2 (identity)
 //   "token": "...",                           // bearer token
 //   "refresh_token": "...",                   // device-flow refresh token
 //   "name": "...",
 //   "avatar": "..."
 // }
+// Endpoint / local-score migration is handled by the external save migrator,
+// not the mod. Highscore files stay isolated via vs_online_server_vson_tag().
 // ============================================================================
 
 // UTF-8 bytes → GML Unicode. chr(byte) on UTF-8 makes Chinese Windows treat
@@ -121,12 +123,12 @@ function vs_online_config_path()
 
 function vs_online_default_server()
 {
-    return "https://online-api.vividstasis.cn";
+    return "https://test-api.8mi.tech";
 }
 
 function vs_online_default_frontend()
 {
-    return "https://online.vividstasis.cn";
+    return "https://online-test.8mi.tech";
 }
 
 function vs_online_trim_url(_s)
@@ -141,6 +143,24 @@ function vs_online_trim_url(_s)
         s = "https://" + s;
     }
     return s;
+}
+
+function vs_online_server_vson_tag(_url)
+{
+    return "vson" + string_copy(sha1_string_utf8(vs_online_trim_url(_url)), 1, 8);
+}
+
+// One-shot: scrub implausible custom PB rows once per install.
+// Returns true when the config field was newly stamped (caller should write).
+function vs_online_config_apply_scrub_flag(_cfg)
+{
+    if (!variable_struct_exists(_cfg, "customHsScrubVersion") || floor(real(_cfg.customHsScrubVersion)) < 1)
+    {
+        global.vs_online_custom_hs_scrub_pending = true;
+        _cfg.customHsScrubVersion = 1;
+        return true;
+    }
+    return false;
 }
 
 function vs_online_config_write(_cfg)
@@ -173,7 +193,14 @@ function vs_online_get_config()
         var f = file_text_open_read(path);
         if (f >= 0)
         {
-            var raw = file_text_read_string(f);
+            // Read the whole file — pretty-printed / multi-line JSON is common
+            // after hand-editing; file_text_read_string only returns one line.
+            // 整文件读入：手改后经常是多行格式化 JSON；file_text_read_string 只读一行。
+            var raw = "";
+            while (!file_text_eof(f))
+            {
+                raw += file_text_readln(f);
+            }
             file_text_close(f);
             try
             {
@@ -201,36 +228,18 @@ function vs_online_get_config()
     }
     cfg.server = vs_online_trim_url(cfg.server);
     cfg.frontend = vs_online_trim_url(cfg.frontend);
-    var migrated = false;
-    if (vs_online_host_is_site(cfg.server))
+    if (vs_online_endpoints_mismatch(cfg))
     {
-        cfg.server = vs_online_default_server();
-        migrated = true;
+        show_debug_message("VS Online: vsonline server/frontend mismatch — api="
+            + cfg.server + " site=" + cfg.frontend);
     }
-    if (variable_struct_exists(cfg, "ws") && cfg.ws != "" && vs_online_host_is_site(cfg.ws))
-    {
-        cfg.ws = "";
-        migrated = true;
-    }
+    var scrubbed = vs_online_config_apply_scrub_flag(cfg);
     global.vs_online_config = cfg;
-    if (!parsed_ok || migrated)
+    if (!parsed_ok || scrubbed)
     {
         vs_online_config_write(cfg);
     }
     return cfg;
-}
-
-// online.vividstasis.cn is the account site, not the API. Old defaults
-// pointed server/ws there; remap those to online-api.
-function vs_online_host_is_site(_url)
-{
-    var s = string_lower(vs_online_trim_url(_url));
-    var cut = string_pos("://", s);
-    if (cut > 0)
-    {
-        s = string_copy(s, cut + 3, string_length(s));
-    }
-    return (s == "online.vividstasis.cn");
 }
 
 function vs_online_server_url()
@@ -253,6 +262,47 @@ function vs_online_endpoint_label()
 function vs_online_frontend_url()
 {
     return vs_online_get_config().frontend;
+}
+
+function vs_online_url_host(_url)
+{
+    var s = string_lower(vs_online_trim_url(_url));
+    var cut = string_pos("://", s);
+    if (cut > 0) s = string_copy(s, cut + 3, string_length(s));
+    var slash = string_pos("/", s);
+    if (slash > 0) s = string_copy(s, 1, slash - 1);
+    return s;
+}
+
+// Device-flow URIs from the API must match vsonline.frontend; ignore stale hosts.
+function vs_online_uri_matches_frontend(_uri)
+{
+    if (_uri == undefined || _uri == "") return false;
+    var fh = vs_online_url_host(vs_online_frontend_url());
+    var uh = vs_online_url_host(_uri);
+    return (fh != "" && uh == fh);
+}
+
+function vs_online_pick_device_uri(_fromApi, _fallback)
+{
+    if (_fromApi != undefined && _fromApi != "" && vs_online_uri_matches_frontend(_fromApi))
+        return string(_fromApi);
+    if (_fallback != undefined && _fallback != "") return string(_fallback);
+    return vs_online_device_page_url("");
+}
+
+function vs_online_endpoints_mismatch(_cfg)
+{
+    var sh = vs_online_url_host(_cfg.server);
+    var fh = vs_online_url_host(_cfg.frontend);
+    if (sh == "" || fh == "") return false;
+    var sBase = sh;
+    var fBase = fh;
+    if (string_pos("test-api.", sh) == 1) sBase = string_copy(sh, 10, string_length(sh));
+    else if (string_pos("online-api.", sh) == 1) sBase = string_copy(sh, 12, string_length(sh));
+    if (string_pos("online-test.", fh) == 1) fBase = string_copy(fh, 12, string_length(fh));
+    else if (string_pos("online.", fh) == 1) fBase = string_copy(fh, 8, string_length(fh));
+    return (sBase != fBase);
 }
 
 function vs_online_preview_auto()
@@ -368,6 +418,8 @@ function vs_online_is_custom()
     {
         return false;
     }
+    // Active custom lobby session — don't re-fail on a transient config read.
+    if (vs_ws_is_open()) return true;
     var cfg = vs_online_get_config();
     return cfg != undefined && variable_struct_exists(cfg, "server") && cfg.server != "";
 }
@@ -385,6 +437,43 @@ function vs_online_opt_toggle_change(_v)
     else if (_v != 1 && was == 1) vs_online_apply_custom_off();
 }
 
+// Called at the end of load_highscores. Custom customs load from custom_highscore;
+// vs_csm_scores_merge overlays server PBs for tracked published charts.
+function vs_online_after_load_highscores()
+{
+    if (!vs_online_is_custom()
+        && variable_global_exists("vs_online_custom_hs_scrub_pending")
+        && global.vs_online_custom_hs_scrub_pending)
+    {
+        global.vs_online_custom_hs_scrub_pending = false;
+        var scrubbed = vs_csm_custom_hs_scrub_phantoms();
+        if (scrubbed > 0)
+        {
+            show_debug_message("VS Online: scrubbed " + string(scrubbed) + " implausible custom PB row(s)");
+        }
+    }
+    vs_online_scores_merge_when_ready();
+}
+
+// Pull /scores/me only after check-updates finished (needsUpdate known).
+function vs_online_scores_merge_when_ready()
+{
+    if (!vs_online_scores_sync_ok())
+    {
+        if (vs_online_is_custom() && vs_online_is_account() && vs_online_identity_ready())
+            global.vs_csm_merge_pending = true;
+        return;
+    }
+    if (!vs_csm_scores_merge_update_ready())
+    {
+        global.vs_csm_merge_pending = true;
+        return;
+    }
+    global.vs_csm_merge_pending = false;
+    if (vs_csm_scores_merge_alive()) return;
+    vs_csm_scores_merge_start();
+}
+
 function vs_online_highscore_base(_orig)
 {
     var s = string(_orig);
@@ -393,20 +482,73 @@ function vs_online_highscore_base(_orig)
     return s;
 }
 
+function vs_online_mode_switch_disconnect()
+{
+  // Custom WS only — never call on Steam lobby (no ws). Closes relay + queue state.
+  var ws = vs_ws_state();
+  if (ws.state != 0)
+    vs_lobby_reset();
+}
+
 function vs_online_apply_custom_on()
 {
+    vs_online_mode_switch_disconnect();
+    vs_online_lb_q_reset();
+    // Keep Steam rating so toggling back does not show 0.000 / wrong class.
+    // Flag is already Custom here — write the steam key explicitly.
+    if (variable_global_exists("rscore") && vs_online_rscore_ok(global.rscore))
+        vs_online_rating_cache_write_key("steam", global.rscore);
+    vs_csm_scores_merge_invalidate();
     vs_online_get_config();
     if (variable_global_exists("highscore_file"))
         global.highscore_file = vs_online_highscore_file(global.highscore_file);
+    // Hot-switch must reload the server-suffixed table; otherwise PBs stay on
+    // the Steam file until the next boot.
+    try { load_highscores(); } catch (_e0) { }
+    vs_online_rating_cache_apply();
     vs_csm_force_gm_audio();
     vs_online_ensure_identity(vs_online_init_on_identity);
 }
 
 function vs_online_apply_custom_off()
 {
+    vs_online_mode_switch_disconnect();
+    vs_online_lb_q_reset();
+    // Flag is already Steam here — persist the custom rating under the server key
+    // before swapping the displayed rscore back.
+    if (variable_global_exists("rscore") && vs_online_rscore_ok(global.rscore))
+    {
+        var ckey = vs_online_server_vson_tag(vs_online_server_url());
+        vs_online_rating_cache_write_key(ckey, global.rscore);
+    }
+    vs_csm_scores_merge_invalidate();
     global.vs_online_conn = 0;
     if (variable_global_exists("highscore_file"))
         global.highscore_file = vs_online_highscore_base(global.highscore_file);
+    try { load_highscores(); } catch (_e1) { }
+    // Restore Steam rating; fall back to local table if cache empty.
+    vs_online_rating_cache_apply_steam();
+    if (!variable_global_exists("rscore") || !vs_online_rscore_ok(global.rscore) || global.rscore <= 0)
+    {
+        try
+        {
+            global.rscore = get_current_ratingscore();
+            vs_online_rscore_after_local();
+            if (vs_online_rscore_ok(global.rscore))
+                vs_online_rating_cache_write_key("steam", global.rscore);
+        }
+        catch (_e2) {}
+    }
+    vs_online_rating_sync_class();
+    if (instance_exists(obj_ratingWindow))
+    {
+        var win = instance_find(obj_ratingWindow, 0);
+        if (win != noone)
+        {
+            win.lbIdTop100 = steam_download_scores("rating", 0, 100);
+            win.lbIdFriends = steam_download_friends_scores("rating");
+        }
+    }
 }
 
 function vs_online_opt_read_clamped(_file, _sec, _key, _def, _max, _varname)
@@ -576,6 +718,19 @@ function vs_online_add_options()
 // achievements) require a signed-in ACCOUNT — a bare auto-minted guest can
 // only play already-downloaded charts. "Logged in" = an OAuth refresh token
 // (device flow) or an email (account) is present.
+function vs_online_identity_ready()
+{
+    return variable_global_exists("vs_identity_ok") && global.vs_identity_ok;
+}
+
+function vs_online_scores_sync_ok()
+{
+    if (!vs_online_is_custom() || !vs_online_is_account()) return false;
+    if (!vs_online_identity_ready()) return false;
+    if (vs_auth_device_flow_active()) return false;
+    return true;
+}
+
 function vs_online_is_account()
 {
     if (!vs_online_is_custom()) return false;
@@ -672,6 +827,7 @@ function vs_online_init()
     vs_ws_start_listener();
     if (vs_online_is_custom())
     {
+        vs_online_rating_cache_apply();
         vs_online_ensure_identity(vs_online_init_on_identity);
     }
 }
@@ -697,8 +853,6 @@ function vs_online_init_on_identity(_ok, _data)
         vs_online_probe(vs_online_init_on_probe);
     }
 }
-
-// --- connection health -----------------------------------------------------
 //
 // Tracks whether the custom server is reachable. State is global.vs_online_conn:
 //   0 = unknown, 1 = reachable, -1 = unreachable.
