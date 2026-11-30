@@ -52,7 +52,7 @@ function vs_dlmgr_list(_query, _page, _kind, _on_done)
         {
             url += "&backstage=1";
         }
-        vs_online_get_json(url, false, function(_ok, _data, _status)
+        vs_online_get_catalog_json(url, function(_ok, _data, _status)
         {
             var cb = global.vs_dlmgr_cb.on_done;
             global.vs_dlmgr_cb.on_done = undefined;

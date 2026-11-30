@@ -201,7 +201,7 @@ function vs_lobby_dl_arm_check()
     st.checking = true;
     vs_lobby_log("dl check chart=" + cid);
     vs_lobby_dl_push_seq();
-    vs_online_get_json("/api/v1/songs?chartId=" + vs_online_url_encode(cid) + "&size=1", false, vs_lobby_dl_check_lookup_http);
+    vs_online_get_catalog_json("/api/v1/songs?chartId=" + vs_online_url_encode(cid) + "&size=1", vs_lobby_dl_check_lookup_http);
 }
 
 function vs_lobby_dl_on_check_lookup(_seq, _ok, _data)
@@ -223,7 +223,7 @@ function vs_lobby_dl_on_check_lookup(_seq, _ok, _data)
     }
     st.serverId = sid;
     vs_lobby_dl_push_seq();
-    vs_online_get_json("/api/v1/songs/" + sid, false, vs_lobby_dl_check_detail_http);
+    vs_online_get_catalog_json("/api/v1/songs/" + sid, vs_lobby_dl_check_detail_http);
 }
 
 function vs_lobby_dl_on_check_detail(_seq, _ok, _data)
@@ -444,7 +444,7 @@ function vs_lobby_dl_begin(_cid)
     vs_lobby_dl_seed_popup(vs_chartmeta_label(st.chartId), "");
     vs_lobby_log("dl lookup chart=" + st.chartId);
     vs_lobby_dl_push_seq();
-    vs_online_get_json("/api/v1/songs?chartId=" + vs_online_url_encode(st.chartId) + "&size=1", false, vs_lobby_dl_lookup_http);
+    vs_online_get_catalog_json("/api/v1/songs?chartId=" + vs_online_url_encode(st.chartId) + "&size=1", vs_lobby_dl_lookup_http);
 }
 
 function vs_lobby_dl_try_local(_cid)

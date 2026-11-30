@@ -426,7 +426,7 @@ function vs_songstore_fetch_kick()
     st.busy = true;
     var job = st.q[0];
     var path = (job.kind == 2) ? "/api/v1/shatters/" : "/api/v1/songs/";
-    vs_online_get_json(path + job.id, false, vs_songstore_fetch_http);
+    vs_online_get_catalog_json(path + job.id, vs_songstore_fetch_http);
 }
 
 function vs_songstore_fetch_http(_ok, _data, _status)
@@ -785,7 +785,7 @@ function vs_songstore_dl_pump()
     }
     array_push(global.vs_dl_to, global.vs_dl_state.gen);
     call_later(60 * 300, time_source_units_frames, vs_songstore_dl_on_timeout);
-    vs_songstore_log("start " + string(job.localPath) + " url=" + url + " rid=" + string(global.vs_dl_state.rid));
+    vs_songstore_log("start " + string(job.localPath) + " rid=" + string(global.vs_dl_state.rid));
 }
 
 function vs_songstore_dl_on_timeout()
@@ -797,7 +797,7 @@ function vs_songstore_dl_on_timeout()
     if (!global.vs_dl_busy) return;
     var st = global.vs_dl_state;
     if (st.gen != g) return;
-    vs_songstore_set_err("timeout " + string(st.url));
+    vs_songstore_set_err("download timed out");
     vs_songstore_dl_complete(false);
 }
 
@@ -877,7 +877,7 @@ function vs_songstore_dl_on_place()
     if (!st.placing) return;
     if (variable_struct_exists(st, "httpStatus") && st.httpStatus >= 400)
     {
-        vs_songstore_set_err("http " + string(st.httpStatus) + " for " + string(st.url));
+        vs_songstore_set_err("download returned HTTP " + string(st.httpStatus));
         vs_songstore_dl_finish(false);
         return;
     }
@@ -929,7 +929,7 @@ function vs_songstore_on_http()
     {
         if (httpStatus >= 400)
         {
-            vs_songstore_set_err("http " + string(httpStatus) + " for " + string(st.url));
+            vs_songstore_set_err("download returned HTTP " + string(httpStatus));
             vs_songstore_dl_finish(false);
             return;
         }
@@ -937,7 +937,7 @@ function vs_songstore_on_http()
         return;
     }
     var ok = (settle > 0);
-    if (!ok && httpStatus >= 400) vs_songstore_set_err("http " + string(httpStatus) + " for " + string(st.url));
+    if (!ok && httpStatus >= 400) vs_songstore_set_err("download returned HTTP " + string(httpStatus));
     else if (!ok) vs_songstore_set_err("download file missing after http " + string(httpStatus) + " st=" + string(gmStatus));
     vs_songstore_log("done " + string(st.localPath) + " ok=" + string(ok) + " http=" + string(httpStatus) + " st=" + string(gmStatus) + " tmp=" + string(tmpHere));
     vs_songstore_dl_finish(ok);
@@ -951,7 +951,19 @@ function vs_songstore_download_package(_songId, _chartId, _on_done)
     }
     global.vs_dl_pkg.on_done = _on_done;
     global.vs_dl_pkg.chartId = _chartId;
-    var url = vs_online_server_url() + "/api/v1/songs/" + _songId + "/package";
+    global.vs_dl_pkg.songId = _songId;
+    vs_songstore_fetch(0, _songId, vs_songstore_pkg_metadata_done);
+}
+
+function vs_songstore_pkg_metadata_done(_ok, _data, _status)
+{
+    if (!_ok || _data == undefined)
+    {
+        vs_songstore_pkg_file_done(false, undefined);
+        return;
+    }
+    var url = variable_struct_exists(_data, "packageUrl") ? _data.packageUrl
+        : vs_online_server_url() + "/api/v1/songs/" + global.vs_dl_pkg.songId + "/package";
     vs_songstore_download_file(url, "vsonline_pkg.zip", vs_songstore_pkg_file_done);
 }
 

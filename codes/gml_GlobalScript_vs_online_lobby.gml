@@ -456,7 +456,7 @@ function vs_chartmeta_want(_cid)
         return;
     }
     st.pending = cid;
-    vs_online_get_json("/api/v1/songs?chartId=" + vs_online_url_encode(cid) + "&size=1", false, vs_chartmeta_http);
+    vs_online_get_catalog_json("/api/v1/songs?chartId=" + vs_online_url_encode(cid) + "&size=1", vs_chartmeta_http);
 }
 
 function vs_chartmeta_http(_ok, _data, _status)
@@ -466,7 +466,7 @@ function vs_chartmeta_http(_ok, _data, _status)
     if (_ok) vs_chartmeta_ingest_list(_data, "songs");
     if (cid != "" && vs_chartmeta_get(cid) == "")
     {
-        vs_online_get_json("/api/v1/shatters?chart_id=" + vs_online_url_encode(cid) + "&size=1", false, vs_chartmeta_shatter_http);
+        vs_online_get_catalog_json("/api/v1/shatters?chart_id=" + vs_online_url_encode(cid) + "&size=1", vs_chartmeta_shatter_http);
         return;
     }
     vs_chartmeta_finish(_ok);

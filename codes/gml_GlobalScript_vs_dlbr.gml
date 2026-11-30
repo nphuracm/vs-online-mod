@@ -1510,7 +1510,7 @@ function vs_dlbr_open_detail(_r, _local)
     vs_media_select(_r.id, vs_dlbr_row_jacket(_r), vs_dlbr_row_audio(_r));
     if (vs_dlbr_is_pack(_r))
     {
-        vs_online_get_json("/api/v1/packs/" + _r.id, false, vs_dlbr_on_pack_detail);
+        vs_online_get_catalog_json("/api/v1/packs/" + _r.id, vs_dlbr_on_pack_detail);
         return;
     }
     vs_songstore_fetch(variable_struct_exists(_r, "kind") ? _r.kind : 0, _r.id, vs_dlbr_on_detail);
@@ -1636,15 +1636,15 @@ function vs_dlbr_fetch_local_web()
     if (sid != "")
     {
         var path = (detail_kind == 2) ? "/api/v1/shatters/" : "/api/v1/songs/";
-        vs_online_get_json(path + sid, false, vs_dlbr_on_local_web);
+        vs_online_get_catalog_json(path + sid, vs_dlbr_on_local_web);
         return;
     }
     if (detail_kind == 2)
     {
-        vs_online_get_json("/api/v1/shatters?chart_id=" + vs_online_url_encode(detail_chart) + "&size=5", false, vs_dlbr_on_local_lookup);
+        vs_online_get_catalog_json("/api/v1/shatters?chart_id=" + vs_online_url_encode(detail_chart) + "&size=5", vs_dlbr_on_local_lookup);
         return;
     }
-    vs_online_get_json("/api/v1/songs?chartId=" + vs_online_url_encode(detail_chart) + "&size=1", false, vs_dlbr_on_local_lookup);
+    vs_online_get_catalog_json("/api/v1/songs?chartId=" + vs_online_url_encode(detail_chart) + "&size=1", vs_dlbr_on_local_lookup);
 }
 
 function vs_dlbr_on_local_lookup(_ok, _data, _status)
@@ -1685,7 +1685,7 @@ function vs_dlbr_on_local_lookup(_ok, _data, _status)
             return;
         }
         var path = (detail_kind == 2) ? "/api/v1/shatters/" : "/api/v1/songs/";
-        vs_online_get_json(path + sid, false, vs_dlbr_on_local_web);
+        vs_online_get_catalog_json(path + sid, vs_dlbr_on_local_web);
     }
 }
 
@@ -1824,7 +1824,7 @@ function vs_dlbr_request_chart_extras()
     if (cid == "") return;
     detail_extra += 1;
     global.vs_dlbr_extra = { seq: detail_seq, extra: detail_extra, chartId: detail_chart, diff: detail_diff };
-    vs_online_get_json("/api/v1/charts/" + cid + "/stats", false, vs_dlbr_on_chart_stats);
+    vs_online_get_catalog_json("/api/v1/charts/" + cid + "/stats", vs_dlbr_on_chart_stats);
 }
 
 function vs_dlbr_on_chart_stats(_ok, _data, _status)

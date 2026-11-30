@@ -600,14 +600,14 @@ function vs_packmgr_check(_packId, _on_done)
     st.need = 0;
     st.failed = false;
     st.cancel = false;
-    vs_online_get_json("/api/v1/packs/" + st.packId, false, vs_packmgr_check_got);
+    vs_online_get_catalog_json("/api/v1/packs/" + st.packId, vs_packmgr_check_got);
 }
 
 function vs_packmgr_check_got(_ok, _data, _status)
 {
     var st = vs_packmgr_slot();
     var cb = st.on_done;
-    if (!_ok || _data == undefined)
+    if (!_ok || _data == undefined || (variable_struct_exists(_data, "downloadable") && !_data.downloadable))
     {
         st.on_done = undefined;
         if (cb != undefined) cb(false, -1);
@@ -702,7 +702,7 @@ function vs_packmgr_install(_packId, _on_done)
     st.cancel = false;
     st.err = "";
     st.queue = [];
-    vs_online_get_json("/api/v1/packs/" + st.packId, false, vs_packmgr_install_got);
+    vs_online_get_catalog_json("/api/v1/packs/" + st.packId, vs_packmgr_install_got);
 }
 
 function vs_packmgr_install_got(_ok, _data, _status)
@@ -716,6 +716,12 @@ function vs_packmgr_install_got(_ok, _data, _status)
     if (!_ok || _data == undefined)
     {
         st.err = "could not load pack";
+        vs_packmgr_install_finish(false);
+        return;
+    }
+    if (variable_struct_exists(_data, "downloadable") && !_data.downloadable)
+    {
+        st.err = "some pack content is not available to this account";
         vs_packmgr_install_finish(false);
         return;
     }

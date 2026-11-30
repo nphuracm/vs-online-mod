@@ -1001,6 +1001,12 @@ function vs_online_get_json(_path, _authed, _on_done, _timeout)
     vs_http_request_path(_path, _authed, "GET", { Accept: "application/json" }, "", _on_done, true, "", _timeout);
 }
 
+// Public catalog requests include the current session when one is available.
+function vs_online_get_catalog_json(_path, _on_done, _timeout)
+{
+    vs_online_get_json(_path, vs_online_token() != "", _on_done, _timeout);
+}
+
 // POST a JSON body; _on_done(ok, data, status).
 function vs_online_post_json(_path, _bodyStruct, _on_done)
 {
@@ -1824,7 +1830,7 @@ function vs_online_download_scores(_chartId, _difficulty, _sha1, _start, _end, _
         + " api=" + string(apiDiff)
         + " sha=" + string_copy(string(_sha1), 1, 8)
         + " mode=top");
-    vs_online_get_json(url, false, vs_online_download_scores_done);
+    vs_online_get_catalog_json(url, vs_online_download_scores_done);
 }
 
 function vs_online_download_scores_done(_ok, _data, _status)

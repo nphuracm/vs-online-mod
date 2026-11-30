@@ -618,7 +618,7 @@ function vs_media_start()
     }
     array_push(global.vs_media_to, global.vs_media_job_gen);
     call_later(60 * 30, time_source_units_frames, vs_media_on_timeout);
-    show_debug_message("VS Media: start " + string(job.kind) + " " + string(job.id) + " url=" + url);
+    show_debug_message("VS Media: start " + string(job.kind) + " " + string(job.id));
 }
 
 function vs_media_on_timeout()
