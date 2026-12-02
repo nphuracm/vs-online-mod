@@ -36,14 +36,7 @@ else
     var offDir = vs_csm_official_chart_dir(arg0);
     if (offDir != "" && (!is_struct(vsSelected) || vs_stock_row(vsSelected))) chartPath = offDir;
 }
-if (variable_global_exists("song_id_last") && variable_global_exists("song_list")
-    && global.song_id_last >= 0 && global.song_id_last < array_length(global.song_list)
-    && variable_struct_exists(global.song_list[global.song_id_last], "is_custom"))
-    vs_csm_force_gm_audio();
-else if (vsCustomMode)
-    vs_csm_force_gm_audio();
 vs_csm_play_log("LoadSong chart=" + string(arg0) + " diff=" + string(arg1) + " vsb=" + string(filePath != "") + " path=" + string(chartPath) + " gm=" + string(global.op_use_gamemaker_audio));
-
 if (filePath != "")
 {
     chart = read_binary_chart(filePath);

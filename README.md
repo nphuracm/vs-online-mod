@@ -83,6 +83,7 @@ vs-online-mod/
 │   └── gml_Object_vs_downloader_browser_*   # 下载管理器界面（只留实例变量）
 ├── objects/vs_downloader_browser.json
 ├── sprites/sp_icon_vs_local_0.png           # 首页按钮图标
+├── raw/vividstasis_optimization.dll        # 6.2.2.2 补丁：自定义音频引擎读松散文件
 ├── fonts/                     # CSM 的 CJK 点阵字体（FontReplacer）
 └── tools/check_csm_sync.py    # 内置 CSM 与上游差异检查
 ```
@@ -97,7 +98,11 @@ vs-online-mod/
 
 已对齐的上游 3.4.x 行为：`load_text_mods(path, diff)` 签名与 `GLOBAL.vsm` 回退、`!obj` 时重建 gimmick 对象、note 第五列 `modExtra`、`parse_extra_value` 的字符串键语义、`jacket_animated` 动图封面、CustomStat 按实际 `.vsm`/`GLOBAL.vsm` 做缓存哈希、去掉每次开局写 `Gimmick_OutPut/` 的 dump。
 
-VSOL 保留的差异都是刻意的：双根扫描（存档区 + `program_directory`）、`chart_path` / `chart_load_dir` 分离、`vs_online_is_custom()` 分流、成绩隔离、null/路径安全与日志。另一处刻意差异是音频引擎：本 mod **不携带**上游 `raw/` 里打过补丁的 `vividstasis_optimization.dll`，因此仍由 `vs_csm_force_gm_audio()` 强制 GameMaker 音频；若之后要启用自定义音频引擎，需同时把该 DLL 作为 `raw/` 覆盖一并发布。
+VSOL 保留的差异都是刻意的：双根扫描（存档区 + `program_directory`）、`chart_path` / `chart_load_dir` 分离、`vs_online_is_custom()` 分流、成绩隔离、null/路径安全与日志。
+
+音频引擎不再强制：本 mod 携带上游补过丁的 `raw/vividstasis_optimization.dll`，让「Custom」引擎能直接读 `Custom Songs/` 里的松散文件，所以 `vs_csm_force_gm_audio()` 及其所有调用都已删除，音频设置完全由玩家决定。
+
+**版本钉子**：该 DLL 是按 **6.2.2.2 [F3D3B703]** 的 `vividstasis_optimization.dll` 打补丁的（stock 原文件 256000 字节 / sha256 `88dc24a4…`，patched 266240 字节 / `e3bdac20…`）。游戏本体一升级，VSML 仍会在每次启动时把这个旧 DLL 盖回去，补丁偏移可能失效——升级后必须用新版 DLL 重新打补丁，或先从 `raw/` 移除该文件。另外，过去被 CSM 强制写进 `system.ini` 的 `use_gamemaker_audio=1` 不会自动改回，需要在游戏设置的 Audio Engine 里手动切回「Custom」，才会用到 patched 引擎（默认值本来就是 Custom）。
 
 修改上游后运行 `python3 tools/check_csm_sync.py`（加 `--diff` 看具体差异）确认哪些内置副本需要重新移植。
 
@@ -155,5 +160,5 @@ REST 用 **`https://`**。大厅用原生 **`wss://`**（默认与 REST 同主�
 ## 安装（测试）
 
 1. 把本目录放入 `vsml/mods/` 下（路径 `vsml/mods/vs-online-mod/codepatches.json`）。
-2. 运行 `vividstasisModLoader.exe` 应用补丁。
+2. 运行 `vividstasisModLoader.exe` 应用补丁。`raw/vividstasis_optimization.dll` 只适用于 6.2.2.2；游戏换版本后先删除它，否则启动器会一直覆盖新版 DLL。
 3. 游戏设置 → VS Online → Custom Server 设为开启；确认存档目录存在 `vsonline` 文件。

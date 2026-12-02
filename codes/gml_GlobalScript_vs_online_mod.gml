@@ -506,7 +506,6 @@ function vs_online_apply_custom_on()
     // the Steam file until the next boot.
     try { load_highscores(); } catch (_e0) { }
     vs_online_rating_cache_apply();
-    vs_csm_force_gm_audio();
     vs_online_ensure_identity(vs_online_init_on_identity);
 }
 
@@ -816,7 +815,6 @@ function vs_online_bind_hooks()
 
 function vs_online_init()
 {
-    vs_csm_force_gm_audio();
     vs_online_bind_hooks();
     vs_online_get_config();
     if (!instance_exists(oCoroutineManager))

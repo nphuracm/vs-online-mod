@@ -23,10 +23,15 @@ NOT_VENDORED = {
     "codes/gml_GlobalScript_chartUnzip.gml": "vs_localcharts/vs_songstore replace it",
     "codes/gml_GlobalScript_load_custom_song_info.gml": "vs_csm.gml reader replaces it",
     "codes/gml_GlobalScript_parse_extra_value.gml": "parse_custom_extra_value (no game shadowing)",
-    "codes/gml_GlobalScript_initSetting.gml": "vs_csm_force_gm_audio (see README note)",
+    "codes/gml_GlobalScript_initSetting.gml": "raw/vividstasis_optimization.dll replaces it (see README)",
     "codepatches/mod_info.gml": "VSOL registers itself instead",
     "codepatches/ReloadCustoms/reload_customs_btn.gml": "upstream removed the button in 3.1",
     "codepatches/favorite_not_exist_crash_fix.gml": "folded into vs_csm scan",
+}
+
+# Whole upstream dirs deliberately not shipped.
+NOT_VENDORED_PREFIXES = {
+    "raw/Custom Songs/": "upstream example charts, not shipped",
 }
 
 
@@ -66,13 +71,19 @@ def main():
     print("upstream: %s (%s)" % (args.upstream, commit))
 
     same, drifted, missing = [], [], []
-    for sub in ("codes", "codepatches", "fonts"):
+    for sub in ("codes", "codepatches", "fonts", "raw"):
         for rel in walk_files(args.upstream, sub):
             target = map_path(rel)
             up = os.path.join(args.upstream, rel)
             mine = os.path.join(MOD, target)
             if not os.path.exists(mine):
-                missing.append((rel, NOT_VENDORED.get(rel)))
+                why = NOT_VENDORED.get(rel)
+                if why is None:
+                    for prefix, reason in NOT_VENDORED_PREFIXES.items():
+                        if rel.startswith(prefix):
+                            why = reason
+                            break
+                missing.append((rel, why))
                 continue
             if open(up, "rb").read() == open(mine, "rb").read():
                 same.append(rel)

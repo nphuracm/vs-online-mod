@@ -275,21 +275,6 @@ function vs_csm_search_load_dir(_chartId)
     return "";
 }
 
-function vs_csm_force_gm_audio()
-{
-    // Custom audio_create_stream sounds cannot go through precise_audio_*.
-    // CSM's initSetting flips this to GameMaker; official default is Custom (0).
-    if (variable_global_exists("op_use_gamemaker_audio") && global.op_use_gamemaker_audio == 1)
-        return false;
-    vs_csm_play_log("force gm audio was=" + string(variable_global_exists("op_use_gamemaker_audio") ? global.op_use_gamemaker_audio : "?"));
-    global.op_use_gamemaker_audio = 1;
-    ini_open("system");
-    ini_write_real("config", "use_gamemaker_audio", 1);
-    ini_close();
-    try { precise_audio_uninit_device(); } catch (_e) { }
-    return true;
-}
-
 function vs_csm_read_json_file(_path)
 {
     if (!file_exists(_path)) return undefined;
@@ -967,10 +952,6 @@ function vs_csm_start_song_guard(_song, _diffIdx)
         + " jacket=" + string(jk) + " ok=" + string(vs_csm_asset_ok_sprite(jk))
         + " bpm=" + string(struct_get_fallback(_song, "bpm_display", ""))
         + " encore=" + string(struct_get_fallback(_song, "has_encore", false)));
-    // Custom Server: always GM audio. Official charts used to skip force_gm
-    // (no is_custom) and then hit precise_audio / CG with a bad Charts path.
-    if (variable_struct_exists(_song, "is_custom") || vs_online_is_custom())
-        vs_csm_force_gm_audio();
     if (!vs_csm_asset_ok_audio(global.loadaudio))
     {
         vs_csm_play_log("loadaudio invalid, fallback generic");
