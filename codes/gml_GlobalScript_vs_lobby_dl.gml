@@ -124,6 +124,7 @@ function vs_lobby_dl_on_queue()
     var st = vs_lobby_dl_st();
     vs_lobby_resolve_queued_songs();
     var cid = vs_lobby_queued_chart_id();
+    if (string_starts_with(cid,"stock/") && vs_lobby_local_missing()) vs_lobby_dl_unready();
     if (cid != "") vs_chartmeta_want(cid);
     if (st.open && (cid == "" || string(st.chartId) != string(cid)))
     {
@@ -191,7 +192,7 @@ function vs_lobby_dl_arm_check()
     if (st.open && !st.wait && !st.ask) return;
     var cid = vs_lobby_queued_chart_id();
     if (cid == "" || vs_lobby_local_missing()) return;
-    if (!vs_dlmgr_tracked(cid) || !vs_songstore_has_chart(cid)) return;
+    if (string_starts_with(cid,"stock/") || !vs_dlmgr_tracked(cid) || !vs_songstore_has_chart(cid)) return;
     if (st.checking && string(st.chartId) == string(cid)) return;
     if (string(st.checkedId) == string(cid)) return;
     st.need_upd = false;
@@ -325,6 +326,7 @@ function vs_lobby_dl_prompt_ex(_ask)
         return true;
     }
     if (!vs_lobby_local_need_dl()) return false;
+    if (string_starts_with(cid,"stock/")) { vs_lobby_dl_show_wait(); return true; }
     // Can't download / look up without a chart id — keep Ready blocked but
     // don't open the Download dialog that ends in "no chart id".
     // Ignore leftover st.chartId from a previous queue entry.
@@ -407,6 +409,7 @@ function vs_lobby_dl_on_member_info()
 
 function vs_lobby_dl_begin(_cid)
 {
+    if (string_starts_with(string(_cid),"stock/")) { vs_lobby_dl_show_wait(); return; }
     var st = vs_lobby_dl_st();
     vs_lobby_dl_bump();
     st.chartId = string(_cid);
@@ -699,7 +702,7 @@ function vs_lobby_dl_menu_apply(_acts)
 {
     if (_acts == undefined || !is_array(_acts)) return;
     var cid = vs_lobby_queued_chart_id();
-    var want = vs_online_is_custom() && cid != ""
+    var want = vs_online_is_custom() && cid != "" && !string_starts_with(cid,"stock/")
         && (vs_lobby_local_need_dl() || (vs_lobby_dl_open() && !vs_lobby_dl_st().wait));
     var have = vs_lobby_dl_menu_find(_acts, "downloadchart");
     var lab = vs_lobby_local_missing() ? "Download" : "Update";

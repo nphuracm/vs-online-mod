@@ -1627,7 +1627,7 @@ function vs_csm_scores_merge_begin_legacy(_start)
 
 function vs_csm_scores_merge_batch_retry()
 {
-    vs_csm_scores_merge_next();
+    if (vs_csm_scores_merge_alive() && self.seq==global.vs_csm_merge_seq) vs_csm_scores_merge_next();
 }
 
 function vs_csm_scores_merge_schedule_batch_retry()
@@ -1643,7 +1643,7 @@ function vs_csm_scores_merge_schedule_batch_retry()
         return;
     }
     st.batch_retries = retries + 1;
-    call_later(30 * (2 + retries), time_source_units_frames, vs_csm_scores_merge_batch_retry);
+    call_later(30 * (2 + retries), time_source_units_frames, method(st,vs_csm_scores_merge_batch_retry));
 }
 
 function vs_csm_scores_merge_on_complete()
@@ -1684,19 +1684,28 @@ function vs_csm_scores_merge_start()
     for (var i = 0; i < array_length(global.song_list); i++)
     {
         var song = global.song_list[i];
+        if (vs_stock_row(song)) {
+            var slots = vs_stock_slots(song.chart_id);
+            if (is_array(slots)) {
+                for (var sd = 0; sd < 4; sd++) {
+                    if (slots[sd] != "") array_push(jobs,{kind:2,index:i,diff_i:sd,chart_id:"stock/"+song.chart_id,diff:diffs[sd],sha1:slots[sd]});
+                }
+            }
+            continue;
+        }
         if (song == undefined || !variable_struct_exists(song, "is_custom")) continue;
         if (!vs_dlmgr_tracked(song.chart_id)) continue;
         if (vs_csm_chart_has_pending_update(song.chart_id)) continue;
         for (var d = 0; d < 5; d++)
         {
-            var sha = vs_online_chart_sha1(song.chart_id, diffs[d]);
+            var sha = vs_online_chart_sha1_song(song, diffs[d]);
             if (sha == undefined || sha == "") continue;
             array_push(jobs,
             {
                 kind: 0,
                 index: i,
                 diff_i: d,
-                chart_id: song.chart_id,
+                chart_id: vs_community_score_key(song.chart_id),
                 diff: diffs[d],
                 sha1: sha,
                 hs_section: song.chart_id
@@ -1711,14 +1720,14 @@ function vs_csm_scores_merge_start()
             if (sh == undefined || !variable_struct_exists(sh, "is_custom")) continue;
             if (!vs_dlmgr_tracked(sh.chart_id)) continue;
             if (vs_csm_chart_has_pending_update(sh.chart_id)) continue;
-            var sha2 = vs_online_chart_sha1(sh.chart_id, sh.difficulty_name);
+            var sha2 = vs_online_chart_sha1_song(sh, sh.difficulty_name);
             if (sha2 == undefined || sha2 == "") continue;
             array_push(jobs,
             {
                 kind: 1,
                 index: s,
                 diff_i: 0,
-                chart_id: sh.chart_id,
+                chart_id: vs_community_score_key(sh.chart_id),
                 diff: sh.difficulty_name,
                 sha1: sha2,
                 hs_section: vs_csm_shatter_hs_section(sh)
@@ -1733,6 +1742,9 @@ function vs_csm_scores_merge_start()
     global.vs_csm_merge =
     {
         jobs: jobs,
+        stock_file: global.highscore_file,
+        player: vs_online_player_id(),
+        stock_dirty: [],
         batch_i: 0,
         batch_size: 500,
         legacy_i: 0,
@@ -1750,7 +1762,7 @@ function vs_csm_scores_merge_alive()
     if (!variable_global_exists("vs_csm_merge") || global.vs_csm_merge == undefined) return false;
     if (!variable_global_exists("vs_csm_merge_seq")) return false;
     var st = global.vs_csm_merge;
-    return variable_struct_exists(st, "seq") && st.seq == global.vs_csm_merge_seq;
+    return variable_struct_exists(st, "seq") && st.seq == global.vs_csm_merge_seq && st.stock_file == global.highscore_file && st.player == vs_online_player_id();
 }
 
 function vs_csm_scores_merge_next()
@@ -1759,13 +1771,15 @@ function vs_csm_scores_merge_next()
     var st = global.vs_csm_merge;
     if (variable_struct_exists(st, "legacy") && st.legacy)
     {
+        // Servers predating batch lookup cannot have the stock catalog.
+        while (st.legacy_i < array_length(st.jobs) && st.jobs[st.legacy_i].kind == 2) st.legacy_i++;
         if (st.legacy_i >= array_length(st.jobs))
         {
             vs_csm_scores_merge_flush();
             return;
         }
         var leg = st.jobs[st.legacy_i];
-        vs_online_get_my_chart_score(leg.chart_id, leg.diff, leg.sha1, vs_csm_scores_merge_legacy_done);
+        vs_online_get_my_chart_score(leg.chart_id, leg.diff, leg.sha1, method(st,vs_csm_scores_merge_legacy_done));
         return;
     }
     var jobs = st.jobs;
@@ -1784,7 +1798,7 @@ function vs_csm_scores_merge_next()
     var slice = array_create(0);
     for (var i = start; i < batchEnd; i++)
         array_push(slice, jobs[i]);
-    vs_online_lookup_my_chart_scores(slice, vs_csm_scores_merge_batch_done);
+    vs_online_lookup_my_chart_scores(slice, method(st,vs_csm_scores_merge_batch_done));
 }
 
 function vs_csm_scores_merge_apply(_job, _server, _data)
@@ -1795,6 +1809,21 @@ function vs_csm_scores_merge_apply(_job, _server, _data)
     if (_server < 0) _server = 0;
     if (!vs_csm_merge_server_score_ok(_server)) return;
 
+    if (_job.kind == 2) {
+        if (!vs_csm_scores_merge_alive() || global.highscore_file != vs_online_highscore_file(global.highscore_file)) return;
+        if (_job.index >= array_length(global.song_list) || _job.index >= array_length(global.highscores.normal)) return;
+        var s = global.song_list[_job.index];
+        if (!vs_stock_row(s) || "stock/"+s.chart_id != _job.chart_id || vs_stock_digest(s.chart_id,_job.diff_i,false) != _job.sha1) return;
+        var r = global.highscores.normal[_job.index][_job.diff_i];
+        variable_struct_set(r,"score",max(vs_csm_row_score(r),_server));
+        r.game_score = max(r.game_score,struct_get_fallback(_data,"exScore",0));
+        r.max_combo = max(r.max_combo,struct_get_fallback(_data,"maxCombo",0));
+        r.lamp = max(r.lamp,vs_csm_scores_merge_lamp_from_clear(struct_get_fallback(_data,"clearType",0)));
+        var maxEx = struct_get_fallback(_data,"maxEx",0);
+        if (maxEx > 0) r.game_perc = max(r.game_perc,clamp(struct_get_fallback(_data,"exScore",0)/maxEx,0,1));
+        array_push(global.vs_csm_merge.stock_dirty,_job);
+        return;
+    }
     var row = undefined;
     var at = undefined;
     if (_job.kind == 0)
@@ -1858,6 +1887,11 @@ function vs_csm_scores_merge_apply(_job, _server, _data)
 function vs_csm_scores_merge_flush()
 {
     if (!vs_csm_scores_merge_alive()) return;
+    if (array_length(global.vs_csm_merge.dirty)==0) {
+        global.vs_csm_merge=undefined;
+        vs_csm_scores_merge_on_complete();
+        return;
+    }
     vs_csm_custom_hs_wipe();
     try
     {
@@ -1884,7 +1918,7 @@ function vs_csm_scores_merge_process_hit(_job, _data)
 
 function vs_csm_scores_merge_batch_done(_ok, _data, _status)
 {
-    if (!vs_csm_scores_merge_alive()) return;
+    if (!vs_csm_scores_merge_alive() || self.seq!=global.vs_csm_merge_seq) return;
     var st = global.vs_csm_merge;
     var jobs = st.jobs;
     var bs = 500;
@@ -1917,13 +1951,24 @@ function vs_csm_scores_merge_batch_done(_ok, _data, _status)
     for (var i = 0; i < sliceLen; i++)
         vs_csm_scores_merge_process_hit(jobs[start + i], items[i]);
     if (!vs_csm_scores_merge_alive()) return;
+    if (array_length(st.stock_dirty)>0 && st.stock_file==vs_online_highscore_file(global.highscore_file)) {
+        ini_open(st.stock_file);
+        for (var j=0;j<array_length(st.stock_dirty);j++) {
+            var job=st.stock_dirty[j];
+            var r=global.highscores.normal[job.index][job.diff_i];
+            vs_csm_custom_hs_write_row_ini(string(job.index),job.diff,r);
+            vs_csm_custom_hs_sync_at_load_row(global.highscores_at_load.normal[job.index][job.diff_i],r);
+        }
+        ini_close();
+        st.stock_dirty=[];
+    }
     st.batch_i += 1;
     vs_csm_scores_merge_next();
 }
 
 function vs_csm_scores_merge_legacy_done(_ok, _data, _status)
 {
-    if (!vs_csm_scores_merge_alive()) return;
+    if (!vs_csm_scores_merge_alive() || self.seq!=global.vs_csm_merge_seq) return;
     var st = global.vs_csm_merge;
     // GET /charts/scores/me returns the score row directly (no found wrapper).
     // Normalize so process_hit matches the batch lookup item shape.

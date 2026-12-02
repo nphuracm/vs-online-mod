@@ -210,6 +210,7 @@ function vs_online_chart_sha1_song(_song, _diff)
         if (p == "") p = vs_online_chart_file_in_dir(loadDir, _diff, ".vsb");
         if (p != "") return sha1_file(p);
     }
+    if (is_struct(_song) && struct_get_fallback(_song,"is_custom",false) && is_array(vs_stock_slots(_song.chart_id))) return "";
     var chartId = (_song != undefined && variable_struct_exists(_song, "chart_id"))
         ? string(_song.chart_id) : "";
     if (chartId != "") return vs_online_chart_sha1(chartId, _diff);
@@ -255,7 +256,7 @@ function vs_online_lookup_my_chart_scores(_jobs, _on_done)
         array_push(items,
         {
             chartId: j.chart_id,
-            difficulty: vs_online_diff_submit(j.diff),
+            difficulty: string_starts_with(j.chart_id,"stock/") ? vs_online_diff_api(j.diff) : vs_online_diff_submit(j.diff),
             sha1: j.sha1
         });
         i++;
@@ -1571,11 +1572,13 @@ function vs_online_score_body_json(_chartId, _difficulty, _sha1, _pts, _verified
     var sha = string_lower(string_replace_all(string(_sha1), " ", ""));
     var pts = floor(real(_pts));
     if (pts < 0) pts = 0;
+    var stock = string_starts_with(_chartId, "stock/");
+    var diff = stock ? vs_online_diff_api(_difficulty) : vs_online_diff_submit(_difficulty);
     var out = "{\"chartId\":\"" + vs_online_json_esc(_chartId)
-        + "\",\"difficulty\":\"" + vs_online_json_esc(vs_online_diff_submit(_difficulty))
+        + "\",\"difficulty\":\"" + vs_online_json_esc(diff)
         + "\",\"sha1\":\"" + vs_online_json_esc(sha)
         + "\",\"score\":" + string(pts);
-    if (variable_global_exists("song_shatter") && global.song_shatter)
+    if (!stock && variable_global_exists("song_shatter") && global.song_shatter)
     {
         // Server must exclude shatter from B40 / rating-card. Tag explicitly
         // even when difficulty_name was ENCORE (file name on disk).
@@ -1647,17 +1650,18 @@ function vs_online_upload_score(_chartId, _difficulty, _sha1, _pts, _data)
     var sha = string_lower(string_replace_all(string(_sha1), " ", ""));
     var pts = floor(real(_pts));
     if (pts < 0) pts = 0;
+    var diff = string_starts_with(_chartId, "stock/") ? vs_online_diff_api(_difficulty) : vs_online_diff_submit(_difficulty);
     global.vs_score_up =
     {
         chartId: _chartId,
-        difficulty: vs_online_diff_submit(_difficulty),
+        difficulty: diff,
         sha1: sha,
         pts: pts,
         legacy: false
     };
     var body = vs_online_score_body_json(_chartId, _difficulty, sha, pts, true);
     vs_online_score_log("POST /charts/scores chart=" + string(_chartId)
-        + " diff=" + string(vs_online_diff_submit(_difficulty))
+        + " diff=" + diff
         + " sha=" + string_copy(sha, 1, 8)
         + " pts=" + string(pts)
         + " body=" + body
@@ -1719,6 +1723,17 @@ function vs_online_upload_chart(_songIndex, _difficulty, _score)
         vs_online_score_log("skip guest idx=" + string(_songIndex) + " " + vs_online_score_play_flags());
         return;
     }
+    var target = vs_online_play_score_target(_songIndex, _difficulty, true);
+    if (target == undefined) return;
+    if (string_starts_with(target.chartId, "stock/")) global.vs_stock_play = undefined;
+    if (string_starts_with(target.chartId, "community/")) global.vs_collision_play = undefined;
+    vs_online_upload_score(target.chartId, target.difficulty, target.sha1, round(_score), "");
+}
+
+// The result screen and optional rating previews use the same chart identity.
+// This lookup does not consume the current play or submit a score.
+function vs_online_play_score_target(_songIndex, _difficulty, _log = false)
+{
     var shatter = variable_global_exists("song_shatter") && global.song_shatter;
     var song = undefined;
     if (shatter)
@@ -1733,13 +1748,13 @@ function vs_online_upload_chart(_songIndex, _difficulty, _score)
     {
         if (!variable_global_exists("song_list"))
         {
-            vs_online_score_log("skip no song_list");
-            return;
+            if (_log) vs_online_score_log("skip no song_list");
+            return undefined;
         }
         if (_songIndex < 0 || _songIndex >= array_length(global.song_list))
         {
-            vs_online_score_log("skip bad idx=" + string(_songIndex));
-            return;
+            if (_log) vs_online_score_log("skip bad idx=" + string(_songIndex));
+            return undefined;
         }
         song = global.song_list[_songIndex];
     }
@@ -1754,8 +1769,23 @@ function vs_online_upload_chart(_songIndex, _difficulty, _score)
     }
     if (chartId == "")
     {
-        vs_online_score_log("skip no chart_id idx=" + string(_songIndex) + " shatter=" + string(shatter));
-        return;
+        if (_log) vs_online_score_log("skip no chart_id idx=" + string(_songIndex) + " shatter=" + string(shatter));
+        return undefined;
+    }
+    if (vs_stock_row(song))
+    {
+        if (shatter || !variable_global_exists("vs_stock_play") || !is_struct(global.vs_stock_play))
+        {
+            if (_log) vs_online_score_log("skip stock upload: no compatible chart loaded " + chartId + " " + string(_difficulty));
+            return undefined;
+        }
+        var play = global.vs_stock_play;
+        if (play.cid != chartId || play.slot != vs_stock_index(_difficulty))
+        {
+            if (_log) vs_online_score_log("skip stock upload: result does not match loaded chart " + chartId + " " + string(_difficulty));
+            return undefined;
+        }
+        return { chartId: "stock/" + chartId, difficulty: vs_online_diff_api(_difficulty), sha1: play.sha };
     }
     var diff = _difficulty;
     if (shatter && song != undefined && variable_struct_exists(song, "difficulty_name")
@@ -1767,23 +1797,22 @@ function vs_online_upload_chart(_songIndex, _difficulty, _score)
     {
         diff = global.df_load;
     }
-    var sname = (song != undefined && variable_struct_exists(song, "name")) ? string(song.name) : "";
-    vs_online_score_log("resolve idx=" + string(_songIndex)
-        + " shatter=" + string(shatter)
-        + " name=" + sname
-        + " chart=" + chartId
-        + " diff=" + string(diff)
-        + " pts=" + string(_score)
-        + " " + vs_online_score_play_flags());
-    if (variable_global_exists("failed") && global.failed)
-    {
-        vs_online_score_log("failed/gauge-death still uploads (same as official Steam)");
-    }
     var sha = "";
-    if (shatter && song != undefined)
-        sha = vs_online_chart_sha1_song(song, diff);
-    if (sha == "")
-        sha = vs_online_chart_sha1(chartId, diff);
+    if (is_array(vs_stock_slots(chartId)))
+    {
+        var actual = variable_global_exists("vs_collision_play") ? global.vs_collision_play : undefined;
+        if (!is_struct(actual) || actual.cid != chartId || string_upper(actual.diff) != string_upper(diff))
+        {
+            if (_log) vs_online_score_log("skip community upload: result does not match loaded chart " + chartId + " " + string(diff));
+            return undefined;
+        }
+        sha = actual.sha;
+    }
+    else
+    {
+        if (song != undefined) sha = vs_online_chart_sha1_song(song, diff);
+        if (sha == "") sha = vs_online_chart_sha1(chartId, diff);
+    }
     if (sha == "" && shatter && song != undefined && variable_struct_exists(song, "difficulty_name")
         && string(song.difficulty_name) != "" && string(song.difficulty_name) != string(diff))
     {
@@ -1791,16 +1820,16 @@ function vs_online_upload_chart(_songIndex, _difficulty, _score)
         if (sha == "") sha = vs_online_chart_sha1(chartId, song.difficulty_name);
         if (sha != "")
         {
-            vs_online_score_log("sha1 via shatter difficulty_name=" + string(song.difficulty_name));
+            if (_log) vs_online_score_log("sha1 via shatter difficulty_name=" + string(song.difficulty_name));
             diff = song.difficulty_name;
         }
     }
     if (sha == "")
     {
-        vs_online_score_log("skip no sha1 chart=" + chartId + " diff=" + string(diff) + " " + vs_online_score_play_flags());
-        return;
+        if (_log) vs_online_score_log("skip no sha1 chart=" + chartId + " diff=" + string(diff) + " " + vs_online_score_play_flags());
+        return undefined;
     }
-    vs_online_upload_score(chartId, diff, sha, round(_score), "");
+    return { chartId: vs_community_score_key(chartId), difficulty: vs_online_diff_submit(diff), sha1: string_lower(sha) };
 }
 
 function vs_online_download_scores(_chartId, _difficulty, _sha1, _start, _end, _on_done)
@@ -2015,8 +2044,19 @@ function vs_online_lb_download(_inst, _mode)
     var chartId = _inst.song.chart_id;
     var forceShatter = variable_instance_exists(_inst, "vs_lb_force_shatter") && _inst.vs_lb_force_shatter;
     var isShatter = forceShatter || vs_online_song_is_shatter(_inst.song);
-    var sha = vs_online_chart_sha1_song(_inst.song, diffName);
-    if (sha == "") sha = vs_online_chart_sha1(chartId, diffName);
+    var sha = "";
+    if (vs_stock_row(_inst.song)) {
+        if (forceShatter || variable_struct_exists(_inst.song,"difficulty_name") || di > 3) return;
+        isShatter = false;
+        var slots = vs_stock_slots(chartId);
+        if (!is_array(slots) || slots[di] == "") return;
+        sha = vs_stock_digest(chartId,di,true);
+        if (sha != slots[di]) return;
+        chartId = "stock/" + chartId;
+    } else {
+        sha = vs_online_chart_sha1_song(_inst.song, diffName);
+        if (sha == "" && !is_array(vs_stock_slots(chartId))) sha = vs_online_chart_sha1(chartId, diffName);
+    }
     // Shatter: hash the on-disk chart (ENCORE.vsc / LEGACY.vsc / …) but query
     // the same API token upload uses. Standard names → SHATTER; custom names
     // (LEGACY / …) stay. Do not force SHATTER for every shatter (emptied DNA),
@@ -2027,10 +2067,14 @@ function vs_online_lb_download(_inst, _mode)
         if (variable_struct_exists(_inst.song, "difficulty_name") && string(_inst.song.difficulty_name) != "")
             raw = string(_inst.song.difficulty_name);
         sha = vs_online_chart_sha1_song(_inst.song, raw);
-        if (sha == "") sha = vs_online_chart_sha1(chartId, raw);
+        if (sha == "" && !is_array(vs_stock_slots(chartId))) sha = vs_online_chart_sha1(chartId, raw);
         if (sha == "") sha = vs_online_chart_sha1_song(_inst.song, diffName);
-        if (sha == "") sha = vs_online_chart_sha1(chartId, diffName);
+        if (sha == "" && !is_array(vs_stock_slots(chartId))) sha = vs_online_chart_sha1(chartId, diffName);
         diffName = vs_online_diff_shatter_token(raw);
+    }
+    if (!vs_stock_row(_inst.song)) {
+        if (is_array(vs_stock_slots(chartId)) && sha == "") return;
+        chartId=vs_community_score_key(chartId);
     }
     vs_online_score_log("LB download chart=" + string(chartId)
         + " songDiff=" + string(variable_struct_exists(_inst.song, "difficulty_name") ? _inst.song.difficulty_name : "")
