@@ -1,5 +1,13 @@
-function load_text_mods(arg0)
+// Vendored from Custom Songs Mod (upstream: ~/Scraps/vividstasis_re/vsmlmods/vsCSM).
+// Synced to 8eb0be4 (post-3.4.1): path+diff signature, GLOBAL.vsm fallback,
+// gimmick object re-created when !obj changes.
+//
+// VSOL deltas vs upstream are defensive only: getModGimmickObj can return
+// false (bad/missing asset) and file_text_open_read can fail, neither of
+// which upstream checks.
+function load_text_mods(path, diff)
 {
+    if (path == undefined) path = "";
     var ds_mods = [];
     var ds_mpf = [];
     var modsDefinition = 
@@ -10,18 +18,20 @@ function load_text_mods(arg0)
             obj: "obj_base_gimmick"
         },
         mods: ds_mods,
-        perFrame: ds_mpf,
-        count_no_loop: 0,
-        count_loop: 0
+        perFrame: ds_mpf
     };
-    var fileName = arg0;
+    var fileName = path + string(diff) + ".vsm";
     
     if (!file_exists(fileName))
-        return undefined;
+    {
+        fileName = path + "GLOBAL.vsm";
+        if (!file_exists(fileName)) return undefined;
+    }
     
-    file = file_text_open_read(fileName);
+    var file = file_text_open_read(fileName);
+    if (file == -1) return undefined;
     var mode = "mods";
-    
+    var obj_ins = getModGimmickObj(modsDefinition.data.obj);
     while (!file_text_eof(file))
     {
         var line = file_text_readln(file);
@@ -42,9 +52,13 @@ function load_text_mods(arg0)
             var key = string_trim(parts[0]);
             var value = string_trim(parts[1]);
             variable_struct_set(modsDefinition.data, key, value);
+            if (key == "obj")
+            {
+                if (is_struct(obj_ins) && obj_ins.isNew) instance_destroy(obj_ins.obj);
+                obj_ins = getModGimmickObj(modsDefinition.data.obj);
+            }
             continue;
         }
-        
         if (mode == "mods")
         {
             var parts = string_split(line, ",");
@@ -54,7 +68,6 @@ function load_text_mods(arg0)
             var to = parts[4];
             var modName = parts[5];
             var proxy = parts[6];
-            modsDefinition.count_no_loop++;
             var beatParts = string_split(parts[0], ":");
             var beatStart = real(beatParts[0]);
             var beatEnd = beatStart;
@@ -74,7 +87,6 @@ function load_text_mods(arg0)
             
             for (var i = beatStart; i <= beatEnd; i += beatInc)
             {
-                modsDefinition.count_loop++;
                 var ms = 
                 {
                     b: i,
@@ -86,24 +98,27 @@ function load_text_mods(arg0)
                 };
                 ms.w = struct_get(global.mod_weight, ms.m);
                 ms.e = struct_get(global.eases, ease);
-                ms.ig = struct_exists(global.mods, ms.m)
+                ms.ig = struct_exists(global.mods, ms.m);
                 array_push(modsDefinition.mods, ms);
             }
         }
-        else if (mode == "mpf" && instance_exists(cc))
+        else if (mode == "mpf")
         {
-            var obj_ins = getModGimmickObj(modsDefinition.data.obj);
             var parts = string_split(line, ",");
             var m = 
             {
                 b: real(parts[0]),
                 e: real(parts[1])
             };
-            m.f = variable_struct_get(obj_ins.obj.funcs, parts[2]);
-            array_push(modsDefinition.perFrame, m);
+            if (is_struct(obj_ins))
+            {
+                m.f = variable_struct_get(obj_ins.obj.funcs, parts[2]);
+                array_push(modsDefinition.perFrame, m);
+            }
         }
     }
-    
     file_text_close(file);
+
+    if (is_struct(obj_ins) && obj_ins.isNew) instance_destroy(obj_ins.obj);
     return modsDefinition;
 }

@@ -1,13 +1,9 @@
+// Same semantics as upstream parse_extra_value (3.4.0) and the game's own
+// copy: short keys t/b/v/s as strings, values kept as trimmed strings.
+// Renamed because the game already defines parse_extra_value and VSOL must
+// not shadow it.
 function parse_custom_extra_value(arg0)
 {
-    var aliasMaps =
-    {
-        t: 0,
-        b: 1,
-        v: 2,
-        s: 3
-    };
-
     if (arg0 == "")
         return 404;
 
@@ -19,8 +15,8 @@ function parse_custom_extra_value(arg0)
         var extraData = extraList[i];
         var arrKeyVal = string_split(extraData, ":");
         if (array_length(arrKeyVal) < 2) continue;
-        var key = variable_struct_get(aliasMaps, arrKeyVal[0]);
-        var val = (arrKeyVal[1] == "undefined") ? undefined : real(arrKeyVal[1]);
+        var key = string_trim(arrKeyVal[0]);
+        var val = (arrKeyVal[1] == "undefined") ? undefined : string_trim(arrKeyVal[1]);
         variable_struct_set(d, key, val);
     }
 
@@ -42,7 +38,7 @@ function load_text_chart(path, diff)
 
     var filePath = picked.path;
     var modDefinition = undefined;
-    try { modDefinition = load_text_mods(path + picked.diff + ".vsm"); }
+    try { modDefinition = load_text_mods(path, picked.diff); }
     catch (_m) { vs_csm_play_log("vsm fail " + path + picked.diff + " " + string(_m)); }
 
     var map = file_text_open_read(filePath);
@@ -76,6 +72,12 @@ function load_text_chart(path, diff)
             continue;
         }
         var extra = {};
+        var modExtra = {};
+        if (array_length(parts) > 4 && string(parts[4]) != "")
+        {
+            modExtra = parse_custom_extra_value(parts[4]);
+            if (!is_struct(modExtra)) modExtra = {};
+        }
         if (array_length(parts) > 3)
         {
             if (type == 2)
@@ -84,9 +86,8 @@ function load_text_chart(path, diff)
             }
             else if (type == 3)
             {
-                extra = parse_custom_extra_value(parts[3]);
-                if (!is_struct(extra)) extra = {};
-                var bpmv = vs_csm_note_extra_get(extra, 1, 0);
+                var parsedExtra = parse_custom_extra_value(parts[3]);
+                var bpmv = vs_csm_note_extra_get(parsedExtra, "b", 0);
                 extra = vs_csm_note_extra_set(bpmv);
             }
             else
@@ -100,7 +101,8 @@ function load_text_chart(path, diff)
             time: time,
             type: type,
             lane: lane,
-            extra: extra
+            extra: extra,
+            modExtra: modExtra
         });
     }
 

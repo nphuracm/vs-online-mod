@@ -82,8 +82,24 @@ vs-online-mod/
 │   ├── gml_GlobalScript_SuggestSongPacket.gml
 │   └── gml_Object_vs_downloader_browser_*   # 下载管理器界面（只留实例变量）
 ├── objects/vs_downloader_browser.json
-└── sprites/sp_icon_vs_local_0.png           # 首页按钮图标
+├── sprites/sp_icon_vs_local_0.png           # 首页按钮图标
+├── fonts/                     # CSM 的 CJK 点阵字体（FontReplacer）
+└── tools/check_csm_sync.py    # 内置 CSM 与上游差异检查
 ```
+
+## 内置 CSM（与上游同步）
+
+本 mod 自带 Custom Songs Mod，上游是 `~/Scraps/vividstasis_re/vsmlmods/vsCSM`，当前对齐 `8eb0be4`（3.4.1 之后）。同步范围包括：
+
+- `codes/`：`CustomSongs`、`CustomSongsGmk`、`Utils`、`CalculateGimmick`、`ModOUTPUT`、`parseCustomSongData`、`get_song_info_from_chart`
+- `codepatches/csm/`：CSM 的全部补丁片段
+- `fonts/`：`fnt_monacovs` / `fnt_phosphor` / `fnt_rateimg` / `fnt_phosphor_2a`（含希腊字母与替代字体）
+
+已对齐的上游 3.4.x 行为：`load_text_mods(path, diff)` 签名与 `GLOBAL.vsm` 回退、`!obj` 时重建 gimmick 对象、note 第五列 `modExtra`、`parse_extra_value` 的字符串键语义、`jacket_animated` 动图封面、CustomStat 按实际 `.vsm`/`GLOBAL.vsm` 做缓存哈希、去掉每次开局写 `Gimmick_OutPut/` 的 dump。
+
+VSOL 保留的差异都是刻意的：双根扫描（存档区 + `program_directory`）、`chart_path` / `chart_load_dir` 分离、`vs_online_is_custom()` 分流、成绩隔离、null/路径安全与日志。另一处刻意差异是音频引擎：本 mod **不携带**上游 `raw/` 里打过补丁的 `vividstasis_optimization.dll`，因此仍由 `vs_csm_force_gm_audio()` 强制 GameMaker 音频；若之后要启用自定义音频引擎，需同时把该 DLL 作为 `raw/` 覆盖一并发布。
+
+修改上游后运行 `python3 tools/check_csm_sync.py`（加 `--diff` 看具体差异）确认哪些内置副本需要重新移植。
 
 ## 谱面下载管理器（首页「Chart Downloader」）
 

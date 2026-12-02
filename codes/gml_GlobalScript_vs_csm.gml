@@ -420,11 +420,34 @@ function vs_csm_free_collected_customs(_bag)
     }
 }
 
-function vs_csm_add_jacket(_dir, _src)
+// Animated jackets (upstream 3.4.0 loadJacket): info.json "jacket_animated": true
+// means the sheet is a horizontal strip. Probe with a 1-frame load to get
+// width/height, then load width/height frames.
+function vs_csm_add_jacket_sprite(_path, _animated)
+{
+    var anim = (_animated == true || _animated == 1
+        || string_lower(string(_animated)) == "true" || string_lower(string(_animated)) == "1");
+    if (!anim)
+        return sprite_add(_path, 1, false, false, 0, 0);
+    var probe = sprite_add(_path, 1, false, false, 0, 0);
+    if (!vs_csm_asset_ok_sprite(probe))
+    {
+        vs_csm_play_log("jacket probe fail " + _path + " -> " + string(probe));
+        return probe;
+    }
+    var sheetWidth = sprite_get_width(probe);
+    var frameHeight = sprite_get_height(probe);
+    sprite_delete(probe);
+    var frames = (frameHeight > 0) ? floor(sheetWidth / frameHeight) : 1;
+    if (frames < 1) frames = 1;
+    return sprite_add(_path, frames, false, false, 0, 0);
+}
+
+function vs_csm_add_jacket(_dir, _src, _animated)
 {
     if (_src != undefined && _src != "" && file_exists(_dir + _src))
     {
-        var spr0 = sprite_add(_dir + _src, 1, false, false, 0, 0);
+        var spr0 = vs_csm_add_jacket_sprite(_dir + _src, _animated);
         if (vs_csm_asset_ok_sprite(spr0)) return spr0;
         vs_csm_play_log("jacket fail " + _dir + string(_src) + " -> " + string(spr0));
     }
@@ -433,7 +456,7 @@ function vs_csm_add_jacket(_dir, _src)
     {
         if (file_exists(_dir + jacketNames[i]))
         {
-            var spr1 = sprite_add(_dir + jacketNames[i], 1, false, false, 0, 0);
+            var spr1 = vs_csm_add_jacket_sprite(_dir + jacketNames[i], _animated);
             if (vs_csm_asset_ok_sprite(spr1)) return spr1;
             vs_csm_play_log("jacket fail " + _dir + jacketNames[i] + " -> " + string(spr1));
         }
@@ -995,7 +1018,8 @@ function readShatterInfo(dir, rel)
         if (prev2 != undefined) songInfo.preview_id = prev2;
     }
 
-    var jacket = vs_csm_add_jacket(dir, variable_struct_exists(songInfo, "jacket") ? songInfo.jacket : "");
+    var jacket = vs_csm_add_jacket(dir, variable_struct_exists(songInfo, "jacket") ? songInfo.jacket : "",
+        variable_struct_exists(songInfo, "jacket_animated") ? songInfo.jacket_animated : false);
     songInfo.jacket = (jacket != undefined) ? jacket : song_generic;
 
     if (!variable_struct_exists(songInfo, "ticket_earns"))
@@ -1106,7 +1130,8 @@ function readCustomSongInfo(dir, rel)
         if (prev2 != undefined) songInfo.preview_id = prev2;
     }
 
-    var jacket = vs_csm_add_jacket(dir, variable_struct_exists(songInfoSrc, "jacket") ? songInfoSrc.jacket : "");
+    var jacket = vs_csm_add_jacket(dir, variable_struct_exists(songInfoSrc, "jacket") ? songInfoSrc.jacket : "",
+        variable_struct_exists(songInfoSrc, "jacket_animated") ? songInfoSrc.jacket_animated : false);
     songInfo.jacket = (jacket != undefined) ? jacket : song_generic;
 
     if (variable_struct_exists(songInfo, "enc_data") && is_struct(songInfo.enc_data))
@@ -1133,7 +1158,8 @@ function readCustomSongInfo(dir, rel)
         }
         if (variable_struct_exists(encData, "jacket"))
         {
-            var encj = vs_csm_add_jacket(dir, encData.jacket);
+            var encj = vs_csm_add_jacket(dir, encData.jacket,
+                variable_struct_exists(encData, "jacket_animated") ? encData.jacket_animated : false);
             encData.jacket = (encj != undefined) ? encj : songInfo.jacket;
         }
         else
