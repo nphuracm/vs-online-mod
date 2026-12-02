@@ -84,8 +84,7 @@ vs-online-mod/
 ├── objects/vs_downloader_browser.json
 ├── sprites/sp_icon_vs_local_0.png           # 首页按钮图标
 ├── raw/vividstasis_optimization.dll        # 6.2.2.2 补丁：自定义音频引擎读松散文件
-├── fonts/                     # CSM 的 CJK 点阵字体（FontReplacer）
-└── tools/check_csm_sync.py    # 内置 CSM 与上游差异检查
+└── fonts/                     # CSM 的 CJK 点阵字体（FontReplacer）
 ```
 
 ## 内置 CSM（与上游同步）
@@ -103,8 +102,6 @@ VSOL 保留的差异都是刻意的：双根扫描（存档区 + `program_direct
 音频引擎不再强制：本 mod 携带上游补过丁的 `raw/vividstasis_optimization.dll`，让「Custom」引擎能直接读 `Custom Songs/` 里的松散文件，所以 `vs_csm_force_gm_audio()` 及其所有调用都已删除，音频设置完全由玩家决定。
 
 **版本钉子**：该 DLL 是按 **6.2.2.2 [F3D3B703]** 的 `vividstasis_optimization.dll` 打补丁的（stock 原文件 256000 字节 / sha256 `88dc24a4…`，patched 266240 字节 / `e3bdac20…`）。游戏本体一升级，VSML 仍会在每次启动时把这个旧 DLL 盖回去，补丁偏移可能失效——升级后必须用新版 DLL 重新打补丁，或先从 `raw/` 移除该文件。另外，过去被 CSM 强制写进 `system.ini` 的 `use_gamemaker_audio=1` 不会自动改回，需要在游戏设置的 Audio Engine 里手动切回「Custom」，才会用到 patched 引擎（默认值本来就是 Custom）。
-
-修改上游后运行 `python3 tools/check_csm_sync.py`（加 `--diff` 看具体差异）确认哪些内置副本需要重新移植。
 
 ## 谱面下载管理器（首页「Chart Downloader」）
 
