@@ -106,6 +106,7 @@ function vs_lobby_dl_cancel()
 {
     var st = vs_lobby_dl_st();
     vs_lobby_dl_bump();
+    vs_live_wp_cancel();
     st.looking = false;
     st.ask = false;
     st.wait = false;
@@ -134,6 +135,7 @@ function vs_lobby_dl_on_queue()
     {
         st.checkedId = "";
     }
+    vs_live_wp_sync();
     vs_lobby_dl_arm_check();
 }
 
@@ -187,7 +189,7 @@ function vs_lobby_dl_check_fail(_why)
 
 function vs_lobby_dl_arm_check()
 {
-    if (!vs_online_is_custom()) return;
+    if (!vs_online_is_custom() || vs_live_wp_pin(vs_live_wp_head()) != "") return;
     var st = vs_lobby_dl_st();
     if (st.open && !st.wait && !st.ask) return;
     var cid = vs_lobby_queued_chart_id();
@@ -241,7 +243,7 @@ function vs_lobby_dl_on_check_detail(_seq, _ok, _data)
     var n = 0;
     if (variable_struct_exists(_data, "files"))
     {
-        n = array_length(vs_songstore_diff(_data.files, st.chartId));
+        n = array_length(vs_songstore_diff(_data.files, st.chartId, true));
     }
     st.need_upd = n > 0;
     st.checkedId = st.chartId;
@@ -347,13 +349,14 @@ function vs_lobby_dl_prompt_ex(_ask)
 
 function vs_lobby_dl_block_options()
 {
+    if (vs_live_wp_pin(vs_live_wp_head()) != "" && is_struct(vs_live_wp_state().info)) return false;
     return vs_lobby_dl_prompt();
 }
 
 function vs_lobby_block_start()
 {
     if (!vs_online_is_custom()) return false;
-    if (vs_lobby_dl_prompt()) return true;
+    if (vs_live_wp_state().lookup != undefined || vs_lobby_dl_prompt()) return true;
     if (!vs_lobby_anyone_need_dl()) return false;
     vs_lobby_dl_show_wait();
     vs_lobby_log("start blocked need_dl");
@@ -452,9 +455,10 @@ function vs_lobby_dl_begin(_cid)
 
 function vs_lobby_dl_try_local(_cid)
 {
+    if (vs_live_wp_pin(vs_live_wp_head()) != "") return vs_live_wp_state().localOK;
     if (vs_lobby_dl_st().need_upd) return false;
     if (!vs_songstore_has_chart(_cid) && !vs_csm_has_official_chart(_cid)) return false;
-    vs_localcharts_refresh();
+    if (!vs_localcharts_refresh()) return false;
     vs_lobby_resolve_queued_songs();
     send_packet(SendPlayerInfoPacket);
     return !vs_lobby_local_missing();
@@ -478,7 +482,15 @@ function vs_lobby_dl_on_lookup(_seq, _ok, _data)
         return;
     }
     vs_lobby_log("dl start chart=" + st.chartId + " song=" + sid);
-    vs_dlmgr_download(sid, st.chartId, 0, vs_lobby_dl_on_done);
+    var pin = vs_live_wp_pin(vs_live_wp_head());
+    var revision = "";
+    if (pin != "")
+    {
+        var parts = string_split(pin, ":");
+        if (parts[0] != sid) { vs_lobby_dl_fail("The room's song is no longer on the server."); return; }
+        revision = parts[1];
+    }
+    vs_dlmgr_download(sid, st.chartId, 0, vs_lobby_dl_on_done, revision);
     var lab = vs_chartmeta_get(st.chartId);
     if (lab != "") global.vs_dlmgr_dl.name = lab;
 }
@@ -502,7 +514,11 @@ function vs_lobby_dl_on_done(_ok)
         vs_lobby_dl_fail(why);
         return;
     }
-    vs_localcharts_refresh();
+    if (!vs_localcharts_refresh())
+    {
+        vs_lobby_dl_fail("Download complete. Local chart reload failed.");
+        return;
+    }
     // song_list rebuild invalidates queue songId — restamp chart_id so bind
     // finds the new index instead of leaving local_missing / Start blocked.
     if (vs_lobby_has_queued_song() && string(st.chartId) != "")
@@ -513,22 +529,39 @@ function vs_lobby_dl_on_done(_ok)
     // Mark this chart current. Clearing checkedId + arm_check right after a
     // successful Update can false-positive need_upd again and block Start.
     st.checkedId = string(st.chartId);
+    if (vs_live_wp_pin(vs_live_wp_head()) != "")
+    {
+        vs_live_wp_state().readyAfterInstall = true;
+        vs_live_wp_check();
+    }
     send_packet(SendPlayerInfoPacket);
     vs_lobby_log("dl ok chart=" + st.chartId + " songId=" + string(vs_online_song_id_from_chart(st.chartId)));
     vs_lobby_dl_close();
+    if (global.vs_dlmgr_dl.backups > 0) st.backupNotice = true;
     play_se(sfx_songsel_beginsong);
     vs_lobby_dl_reready();
 }
 
 function vs_lobby_dl_step()
 {
-    if (!vs_lobby_dl_open()) return false;
     var st = vs_lobby_dl_st();
+    if (struct_get_fallback(st, "backupNotice", false))
+    {
+        if (input_check_pressed(4) || input_check_pressed(5) || keyboard_check_pressed(vk_enter) || keyboard_check_pressed(vk_escape))
+            st.backupNotice = false;
+        return true;
+    }
+    if (!vs_lobby_dl_open()) return false;
     var cancel = keyboard_check_pressed(vk_escape);
     if (variable_global_exists("menu_cancel") && keyboard_check_pressed(global.menu_cancel)) cancel = true;
     if (input_check_pressed(5)) cancel = true;
     if (st.ask)
     {
+        if (vs_live_wp_can_fetch() && keyboard_check_pressed(ord("P")))
+        {
+            vs_live_wp_choose();
+            return true;
+        }
         var ok = input_check_pressed(4) || keyboard_check_pressed(vk_enter);
         if (ok)
         {
@@ -603,7 +636,7 @@ function vs_lobby_dl_draw_ask()
     draw_set_color(c_white);
     draw_text(px + pw / 2, py + 28, vs_dlbr_clip_text(name, pw - 12));
     draw_set_color(c_yellow);
-    draw_text(px + pw / 2, py + 52, vs_dlbr_clip_text("CONFIRM / ESCAPE", pw - 12));
+    draw_text(px + pw / 2, py + 52, vs_dlbr_clip_text(vs_live_wp_can_fetch() ? "P: Play Once / ENTER: Install / ESC" : "CONFIRM / ESCAPE", pw - 12));
     draw_set_halign(fa_left);
     draw_set_color(c_white);
 }
@@ -668,8 +701,13 @@ function vs_lobby_dl_draw_checking()
 
 function vs_lobby_dl_draw()
 {
-    if (!vs_lobby_dl_open()) return;
     var st = vs_lobby_dl_st();
+    if (struct_get_fallback(st, "backupNotice", false))
+    {
+        vs_dlbr_draw_live_prompt("Local chart files backed up", "Check Custom Songs/.vsolbak");
+        return;
+    }
+    if (!vs_lobby_dl_open()) return;
     if (st.wait) vs_lobby_dl_draw_wait();
     else if (st.ask) vs_lobby_dl_draw_ask();
     else if (st.checking && !vs_dlmgr_is_busy()) vs_lobby_dl_draw_checking();
@@ -704,6 +742,17 @@ function vs_lobby_dl_menu_apply(_acts)
     var cid = vs_lobby_queued_chart_id();
     var want = vs_online_is_custom() && cid != "" && !string_starts_with(cid,"stock/")
         && (vs_lobby_local_need_dl() || (vs_lobby_dl_open() && !vs_lobby_dl_st().wait));
+    var showLive = vs_online_is_custom() && want && vs_live_wp_can_fetch()
+        && vs_live_wp_native_ready(vs_live_wp_head()) == undefined;
+    var liveIndex = vs_lobby_dl_menu_find(_acts, "playonce");
+    if (showLive && liveIndex < 0)
+        array_push(_acts, { txt: "Play Once", callback: "playonce" });
+    else if (!showLive && liveIndex >= 0)
+    {
+        array_delete(_acts, liveIndex, 1);
+        if (instance_exists(obj_multiplayer_lobby))
+            obj_multiplayer_lobby.cursor_pos = min(obj_multiplayer_lobby.cursor_pos, array_length(_acts) - 1);
+    }
     var have = vs_lobby_dl_menu_find(_acts, "downloadchart");
     var lab = vs_lobby_local_missing() ? "Download" : "Update";
     if (want)

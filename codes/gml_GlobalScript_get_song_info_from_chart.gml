@@ -1,5 +1,7 @@
 function get_chart_path_from_chart(chart)
 {
+    var run = vs_live_room_run();
+    if (run != undefined && chart == run.cid) return "";
     if (variable_global_exists("song_list") && is_array(global.song_list))
     {
         for (var i = 0; i < array_length(global.song_list); i++)

@@ -225,7 +225,14 @@ function vs_lobby_start_queued_song(_song)
 {
     if (_song == undefined) return false;
     vs_lobby_bind_queue_song_id(_song);
+    var live = vs_live_wp_native_ready(_song);
+    var pin = vs_live_wp_pin(_song);
     var playSong = vs_lobby_queue_display_song(_song);
+    if (pin != "" && live == undefined && !vs_live_wp_local_match(vs_live_wp_state().info, _song))
+    {
+        vs_live_wp_state().localOK = false;
+        playSong = undefined;
+    }
     var stockError = vs_online_is_custom() ? vs_stock_wp_error(_song) : "";
     if (stockError=="" && vs_online_is_custom() && vs_stock_row(playSong) && !variable_struct_exists(playSong,"is_missing")) {
         var slot = global.songselect_difficulty;
@@ -241,7 +248,7 @@ function vs_lobby_start_queued_song(_song)
         send_packet(ReportScorePacket, { score_: 0, flag: 1 });
         return false;
     }
-    var diff = vs_online_is_custom() ? global.songselect_difficulty : _song.difficulty;
+    var diff = pin != "" ? vs_live_wp_state().slot : (vs_online_is_custom() ? global.songselect_difficulty : _song.difficulty);
     var sid = _song.songId;
     if (variable_struct_exists(playSong, "song_id"))
         sid = playSong.song_id;
@@ -249,13 +256,10 @@ function vs_lobby_start_queued_song(_song)
         vs_lobby_log("start_game songId=" + string(sid) + " diff=" + string(diff)
             + " chart=" + vs_online_queue_chart_id(_song));
     global.started_song = false;
-    start_song(sid, diff,
-    {
-        clear_room: scene_multiplayer_lobby,
-        results_room: scene_multiplayer_waiting_room,
-        start_sound: vs_online_start_sound(),
-        song: playSong
-    });
+    var opts = { clear_room: scene_multiplayer_lobby, results_room: scene_multiplayer_waiting_room,
+        start_sound: vs_online_start_sound(), song: playSong };
+    if (live != undefined) vs_live_start(live, opts);
+    else start_song(sid, diff, opts);
     if (!global.started_song)
     {
         vs_lobby_log("start_game failed songId=" + string(sid));
@@ -288,6 +292,7 @@ function vs_lobby_queue_read_chart_ext(_obj, _buf)
     try
     {
         vs_lobby_queue_apply_chart_id(_obj, buffer_read(_buf, buffer_string));
+        vs_live_wp_read_pin(_obj, _buf);
     }
     catch (ex)
     {
@@ -298,6 +303,8 @@ function vs_lobby_queue_read_chart_ext(_obj, _buf)
 function vs_lobby_queue_display_song(_entry)
 {
     if (_entry == undefined) return undefined;
+    var live = vs_live_wp_native_ready(_entry);
+    if (live != undefined) return live.song;
     vs_lobby_bind_queue_song_id(_entry);
     if (vs_online_is_custom())
     {
@@ -749,6 +756,7 @@ function vs_lobby_fix_queue_diff()
     if (!is_array(o_st_handle.songQueue) || array_length(o_st_handle.songQueue) <= 0) return;
     var s = o_st_handle.songQueue[0];
     if (s == undefined || vs_stock_wp_error(s)!="") return;
+    if (vs_live_wp_pin(s) != "") return;
     var song = undefined;
     if (variable_struct_exists(s, "songId")) song = vs_online_song_from_id(s.songId);
     if (song == undefined) return;
@@ -774,6 +782,7 @@ function vs_lobby_queue_confirm_song()
     var s = o_st_handle.songQueue[0];
     if (s == undefined) return undefined;
     if (vs_stock_wp_error(s)!="") return undefined;
+    if (vs_live_wp_pin(s) != "") return vs_live_wp_choice(s);
     var song = vs_lobby_queue_display_song(s);
     if (song == undefined) return undefined;
     vs_lobby_unlock_pad_id(struct_get_fallback(song, "song_id", s.songId));
@@ -1310,6 +1319,9 @@ function vs_lobby_local_missing()
 
 function vs_lobby_local_need_dl()
 {
+    var entry = vs_live_wp_head();
+    if (vs_live_wp_pin(entry) != "")
+        return vs_live_wp_native_ready(entry) == undefined && !vs_live_wp_state().localOK;
     if (vs_lobby_local_missing()) return true;
     var st = vs_lobby_dl_st();
     var cid = vs_lobby_queued_chart_id();
@@ -1343,8 +1355,8 @@ function vs_lobby_member_needs_chart(_m)
     {
         return vs_lobby_local_need_dl();
     }
-    var ack=vs_stock_ack_key();
-    if (ack!="" && struct_get_fallback(_m,"stock_ack","")!=ack) return true;
+    var ack = vs_lobby_chart_ack_key();
+    if (ack != "" && struct_get_fallback(_m, "stock_ack", "") != ack) return true;
     return variable_struct_exists(_m, "need_dl") && _m.need_dl;
 }
 
@@ -1568,7 +1580,7 @@ function vs_lobby_wait_draw()
 function vs_lobby_anyone_need_dl()
 {
     if (!vs_online_is_custom()) return false;
-    if (vs_lobby_local_need_dl()) return true;
+    if (vs_live_wp_state().lookup != undefined || vs_lobby_local_need_dl()) return true;
     if (!instance_exists(o_st_handle) || !is_array(o_st_handle.lobbyMembers)) return false;
     var i = 0;
     repeat (array_length(o_st_handle.lobbyMembers))
@@ -3205,6 +3217,7 @@ function vs_lobby_reset()
     }
     vs_lobby_ops_end();
     vs_lobby_dl_cancel();
+    vs_live_wp_reset();
     vs_lobby_send_q_clear();
     vs_lobby_fetch_clear();
     vs_lobby_spi_unmark("");

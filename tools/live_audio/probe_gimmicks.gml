@@ -1,0 +1,70 @@
+// Run as pre-init Create with the VS Online patches. Replace cc's Create
+// event with an empty event. Run with GimmickProbe/GLOBAL.vsm as a fixture.
+function vs_gimmick_probe_assert(_ok, _label)
+{
+    show_debug_message("VS_GIMMICK_PROBE " + (_ok ? "ok " : "FAIL ") + _label);
+    if (!_ok) game_end();
+    return _ok;
+}
+
+global.op_timing_offset = 0;
+global.op_visual_offset = 0;
+global.op_gimmick_offset = 0;
+var ctrl = instance_create_depth(0, 0, 0, cc, {
+    chartoffset: 0, song_speed: 1, currentbeataccurate: 10,
+    bpmlist: [{ start_beat: 0, bpm: 120, start_time: 0 }],
+    tweens: [], callbacks: [],
+    CreateChartTween: function(_start, _dur, _target, _prop, _ease, _from, _to) {
+        array_push(tweens, { target: _target, prop: _prop });
+    },
+    CreateChartCallback: function(_start, _fn, _dur, _from, _to, _ease) {
+        array_push(callbacks, _fn);
+    }
+});
+var fx = instance_create_depth(0, 0, 0, obj_base_gimmick);
+var vanilla = variable_struct_get(global.mods, "uialpha");
+fx.loadMods({ data: { proxies: 0 }, perFrame: [], mods: [
+    { b: 0, d: 1, mi: vanilla, m: "uialpha", v1: 0, v2: 1, e: EaseLinear, p: -1 }
+] });
+fx.updateMods();
+if (!vs_gimmick_probe_assert(array_length(ctrl.tweens) == 1 && fx.modlist[0].mi == vanilla, "stock binary row")) exit;
+instance_destroy(fx);
+ctrl.tweens = [];
+
+// Play Once calls the same parser on lines from its verified RAM buffer.
+var lines = ["!proxies:1", "0,1,linear,0,1,uialpha,-1", "1,1,linear,0,1,prx,0"];
+if (!vs_gimmick_probe_assert(vs_live_mods_valid(lines), "valid RAM modifiers")) exit;
+if (!vs_gimmick_probe_assert(!vs_live_mods_valid(["1,1,linear,0,1,prx,0"]), "proxy out of range")) exit;
+var unknown = ["1,1,linear,0,1,unknown_probe_mod,-1"];
+if (!vs_gimmick_probe_assert(vs_live_mods_valid(unknown), "defer name lookup until bind")) exit;
+if (!vs_gimmick_probe_assert(array_length(vs_csm_bind_text_mods(vs_csm_parse_mod_lines(unknown).mods, 0, {})) == 0, "ignore unresolved modifier")) exit;
+// Custom Gimmicks can register global IDs above the stock range of 0–127.
+var extended = function() {};
+variable_struct_set(global.mods, "probe_extended", 129);
+global.mod_callbacks[129] = extended;
+global.mod_end_callbacks[129] = undefined;
+array_push(lines, "2,1,linear,0,1,probe_extended,-1");
+var ram = vs_csm_parse_mod_lines(lines);
+fx = instance_create_depth(0, 0, 0, obj_base_gimmick);
+fx.loadMods(ram);
+fx.updateMods();
+if (!vs_gimmick_probe_assert(array_length(ctrl.tweens) == 2 && ctrl.tweens[1].target == fx.proxies[0]
+    && fx.modlist[0].mi == vanilla && fx.modlist[0].ig, "RAM modifiers scheduled")) exit;
+if (!vs_gimmick_probe_assert(array_length(ctrl.callbacks) == 1 && ctrl.callbacks[0] == extended, "extended global callback")) exit;
+instance_destroy(fx);
+ctrl.tweens = [];
+ctrl.callbacks = [];
+
+var disk = load_text_mods(program_directory + "GimmickProbe/", "FINALE");
+if (!vs_gimmick_probe_assert(is_struct(disk), "installed GLOBAL.vsm")) exit;
+fx = instance_create_depth(0, 0, 0, obj_base_gimmick);
+var callback = function() {};
+fx.addExtraMod("probe_extra", callback);
+show_debug_message("VS_GIMMICK_PROBE extra ID type " + typeof(variable_struct_get(fx.extraMods, "probe_extra")));
+fx.loadMods(disk);
+fx.updateMods();
+if (!vs_gimmick_probe_assert(array_length(fx.modlist) == 2 && array_length(ctrl.tweens) == 1
+    && array_length(ctrl.callbacks) == 1 && ctrl.callbacks[0] == callback
+    && !fx.modlist[1].ig && fx.modlist[1].mi >= 128, "installed global and object-local modifiers scheduled")) exit;
+show_debug_message("VS_GIMMICK_PROBE PASS");
+game_end();

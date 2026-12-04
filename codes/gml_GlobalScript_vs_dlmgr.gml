@@ -84,7 +84,7 @@ function vs_dlmgr_check_apply(_job, _ok, _detail, _status)
         cb(false, undefined);
         return;
     }
-    cb(true, vs_songstore_diff(_detail.files, _job.chartId));
+    cb(true, vs_songstore_diff(_detail.files, _job.chartId, _job.kind == 0));
 }
 
 // Human text for a display row's sync state.
@@ -94,6 +94,7 @@ function vs_dlmgr_row_status(_r)
     if (!_r.downloaded) return lab + "  -  not downloaded";
     if (!_r.tracked)
     {
+        if (_r.kind == 0) return lab + "  -  local copy (protected)";
         if (_r.checked && _r.need > 0) return lab + "  -  incomplete, Get to finish";
         return lab + "  -  local (Get to replace from server)";
     }
@@ -196,6 +197,8 @@ function vs_dlmgr_write_meta(_chartId, _serverId, _name)
     var p = vs_songstore_install_path(vs_dlmgr_meta_path(_chartId));
     vs_songstore_ensure_dir(vs_songstore_local_dir(_chartId));
     var isNew = !file_exists(p);
+    var meta = vs_dlmgr_read_meta(_chartId);
+    if (is_struct(meta) && struct_exists(meta, "files")) return;
     var m =
     {
         chartId: _chartId,
@@ -281,7 +284,7 @@ function vs_dlmgr_log(_chartId, _serverId, _name, _isNew)
 // (vs_localcharts_refresh -> load_song_information rebuilds song_list once).
 // This deliberately does NOT call CustomSongReader(), which appends every
 // custom song again into global.song_list (would duplicate entries).
-function vs_dlmgr_download(_songId, _chartId, _kind, _on_done)
+function vs_dlmgr_download(_songId, _chartId, _kind, _on_done, _revision = "")
 {
     if (!variable_global_exists("vs_dlmgr_dl"))
     {
@@ -290,6 +293,11 @@ function vs_dlmgr_download(_songId, _chartId, _kind, _on_done)
     global.vs_dlmgr_dl.on_done = _on_done;
     global.vs_dlmgr_dl.chartId = _chartId;
     global.vs_dlmgr_dl.serverId = _songId;
+    global.vs_dlmgr_dl.liveRevision = _revision;
+    global.vs_dlmgr_dl.kind = _kind;
+    global.vs_dlmgr_dl.update = undefined;
+    global.vs_dlmgr_dl.backups = 0;
+    global.vs_dlmgr_dl.backupPath = "";
     global.vs_dlmgr_dl.need = [];
     global.vs_dlmgr_dl.idx = 0;
     global.vs_dlmgr_dl.failed = false;
@@ -323,8 +331,30 @@ function vs_dlmgr_on_detail(_ok, _detail, _status)
         vs_dlmgr_dl_finish(false);
         return;
     }
+    if (st.liveRevision != "" && struct_get_fallback(_detail, "liveRevision", "") != st.liveRevision)
+    {
+        vs_songstore_set_err("The played revision is no longer available.");
+        // No file has been written. Do not mark any existing folder as installed.
+        var cb = st.on_done;
+        st.on_done = undefined;
+        if (cb != undefined) cb(false);
+        return;
+    }
     st.name = variable_struct_exists(_detail, "name") ? _detail.name : vs_chartmeta_label(st.chartId);
     vs_chartmeta_remember(_detail);
+    if (st.kind == 0)
+    {
+        var why = "Could not prepare the song update.";
+        try { why = vs_song_update_start(st, _detail); }
+        catch (_e) { vs_songstore_log(why + " " + string(_e)); }
+        if (why != "")
+        {
+            vs_songstore_set_err(why);
+            vs_dlmgr_dl_finish(false);
+        }
+        else vs_dlmgr_dl_step();
+        return;
+    }
     st.need = vs_songstore_diff(_detail.files, st.chartId);
     st.idx = 0;
     if (array_length(st.need) == 0)
@@ -361,7 +391,39 @@ function vs_dlmgr_cancel()
 function vs_dlmgr_dl_finish(_ok)
 {
     var st = global.vs_dlmgr_dl;
-    if (_ok && !st.cancel)
+    if (st.kind == 0)
+    {
+        var job = st.update;
+        if (_ok && !st.cancel && is_struct(job))
+        {
+            var why = "Could not apply the song update.";
+            try
+            {
+                vs_media_stop_preview();
+                why = vs_song_update_commit(st);
+            }
+            catch (_e)
+            {
+                vs_songstore_log(why + " " + string(_e));
+                if (job.recover) why += " Recovery files kept in Custom Songs/.vsol-stage and .vsolbak.";
+            }
+            _ok = (why == "");
+            if (!_ok) vs_songstore_set_err(why);
+            else
+            {
+                vs_dlmgr_log(st.chartId, st.serverId, st.name, !is_struct(job.previous));
+                if (st.backups > 0)
+                {
+                    vs_songstore_log(vs_song_update_notice(st.backups) + " " + st.backupPath);
+                    if (instance_exists(vs_downloader_browser)) vs_downloader_browser.backup_count += st.backups;
+                }
+            }
+        }
+        else _ok = false;
+        if (is_struct(job) && !job.recover) vs_songstore_destroy_dir(job.stage);
+        st.update = undefined;
+    }
+    else if (_ok && !st.cancel)
     {
         if (!vs_songstore_has_chart(st.chartId))
         {
@@ -373,7 +435,7 @@ function vs_dlmgr_dl_finish(_ok)
     }
     else
     {
-        if (!st.cancel && vs_songstore_has_chart(st.chartId))
+        if (!st.cancel && st.liveRevision == "" && vs_songstore_has_chart(st.chartId))
         {
             vs_dlmgr_write_meta(st.chartId, st.serverId, st.name);
         }
@@ -405,7 +467,7 @@ function vs_dlmgr_dl_file_done(_ok, _path)
     var st2 = global.vs_dlmgr_dl;
     if (st2.cancel)
     {
-        if (_path != undefined && file_exists(_path)) file_delete(_path);
+        if (st2.kind != 0 && _path != undefined && file_exists(_path)) file_delete(_path);
         vs_dlmgr_dl_finish(false);
         return;
     }
@@ -434,6 +496,7 @@ function vs_dlmgr_dl_step()
         return;
     }
     var f = st.need[st.idx];
+    var expected = st.kind == 0 || st.liveRevision != "" ? f.sha1 : "";
     st.fileName = vs_songstore_safe_relpath(f.name);
     if (st.fileName == "") st.fileName = string(f.name);
     st.fileGot = 0;
@@ -441,7 +504,7 @@ function vs_dlmgr_dl_step()
     if (variable_struct_exists(f, "relocateOnly") && f.relocateOnly)
     {
         var src = variable_struct_exists(f, "relocateFrom") ? string(f.relocateFrom) : "";
-        var ok = vs_songstore_relocate_file(src, f.localPath);
+        var ok = (expected == "" || vs_songstore_hash_rel(src) == expected) && vs_songstore_relocate_file(src, f.localPath);
         if (!ok)
         {
             var url = variable_struct_exists(f, "url") ? string(f.url) : "";
@@ -453,7 +516,7 @@ function vs_dlmgr_dl_step()
                 return;
             }
             vs_songstore_log("relocate miss, download " + string(f.name));
-            vs_songstore_download_file(url, f.localPath, vs_dlmgr_dl_file_done);
+            vs_songstore_download_file(url, f.localPath, vs_dlmgr_dl_file_done, expected);
             return;
         }
         vs_songstore_log("relocate " + src + " -> " + string(f.localPath));
@@ -468,7 +531,7 @@ function vs_dlmgr_dl_step()
         vs_dlmgr_dl_finish(false);
         return;
     }
-    vs_songstore_download_file(dlUrl, f.localPath, vs_dlmgr_dl_file_done);
+    vs_songstore_download_file(dlUrl, f.localPath, vs_dlmgr_dl_file_done, expected);
 }
 
 function vs_dlmgr_is_busy()

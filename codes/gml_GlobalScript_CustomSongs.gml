@@ -23,39 +23,35 @@ function parse_custom_extra_value(arg0)
     return d;
 }
 
-function load_text_chart(path, diff)
+function load_text_chart(path, diff, _source = undefined, _entry = undefined, _with_mods = true)
 {
-    if (path == undefined) path = "";
-    path = vs_csm_norm_dir(path);
-    var picked = vs_csm_pick_diff_file(path, diff);
-    if (picked == undefined)
+    var source = _source == undefined ? new CsmDiskChartSource(vs_csm_norm_dir(path)) : _source;
+    var entry = _entry;
+    if (entry == undefined && source.kind == "disk")
     {
-        vs_csm_play_log("no .vsc in " + path + " want=" + string(diff));
-        return vs_csm_empty_chart();
+        var picked = vs_csm_pick_diff_file(source.root, diff);
+        if (picked == undefined)
+        {
+            vs_csm_play_log("no .vsc in " + source.root + " want=" + string(diff));
+            return vs_csm_empty_chart();
+        }
+        entry = filename_name(picked.path);
+        diff = picked.diff;
     }
-    if (picked.diff != string(diff))
-        vs_csm_play_log("want " + string(diff) + " missing, using " + picked.diff);
-
-    var filePath = picked.path;
+    if (entry == undefined) entry = string(diff) + ".vsc";
+    var text = source.read_text(entry);
+    if (text == undefined) return vs_csm_empty_chart();
     var modDefinition = undefined;
-    try { modDefinition = load_text_mods(path, picked.diff); }
-    catch (_m) { vs_csm_play_log("vsm fail " + path + picked.diff + " " + string(_m)); }
-
-    var map = file_text_open_read(filePath);
-    if (map == -1)
+    if (_with_mods)
     {
-        vs_csm_play_log("open fail " + filePath);
-        return vs_csm_empty_chart();
+        try { modDefinition = load_text_mods(path, diff, source); }
+        catch (_m) { vs_csm_play_log("vsm fail " + string(diff) + " " + string(_m)); }
     }
+    return vs_csm_parse_chart_lines(csm_chart_text_lines(text), modDefinition, entry);
+}
 
-    var lines = [];
-    while (!file_text_eof(map))
-    {
-        array_push(lines, file_text_read_string(map));
-        file_text_readln(map);
-    }
-    file_text_close(map);
-
+function vs_csm_parse_chart_lines(lines, modDefinition, source)
+{
     var notes = [];
     var skipped = 0;
     for (var i = 0; i < array_length(lines); i++)
@@ -110,7 +106,7 @@ function load_text_chart(path, diff)
     {
         return a.time - b.time;
     });
-    vs_csm_play_log("loaded " + filePath + " notes=" + string(array_length(notes)) + " skip=" + string(skipped));
+    vs_csm_play_log("loaded " + source + " notes=" + string(array_length(notes)) + " skip=" + string(skipped));
     return
     {
         notes: notes,

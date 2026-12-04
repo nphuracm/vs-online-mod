@@ -107,6 +107,8 @@ function vs_dlbr_restore_menu()
     if (!variable_global_exists("vs_dlbr_need_menu") || !global.vs_dlbr_need_menu) return;
     global.vs_dlbr_need_menu = false;
     if (instance_exists(vs_downloader_browser)) return;
+    var run = vs_live_session();
+    if (run != undefined && run.origin == "menu" && run.phase == "playing") return;
     if (instance_exists(o_newmenu_main)) o_newmenu_main.is_active = true;
 }
 
@@ -513,7 +515,7 @@ function vs_dlbr_on_check(_ok, _need)
             {
                 rr.need = cnt;
             }
-            else if (cnt == 0 && _ok)
+            else if (rr.kind != 0 && cnt == 0 && _ok)
             {
                 vs_dlmgr_write_meta(rr.chartId, rr.id, rr.name);
                 rr.tracked = true;
@@ -523,7 +525,7 @@ function vs_dlbr_on_check(_ok, _need)
             else
             {
                 rr.need = _ok ? cnt : 0;
-                vs_dlbr_set_status(vs_dlbr_row_label(rr) + " incomplete - Get to finish.");
+                vs_dlbr_set_status(rr.kind == 0 ? "Local song left unchanged." : vs_dlbr_row_label(rr) + " incomplete - Get to finish.");
             }
             break;
         }
@@ -596,6 +598,7 @@ function vs_dlbr_finalize_install()
 function vs_dlbr_start_download(_r)
 {
     if (updating) return;
+    backup_count = 0;
     updating = true;
     cur_id = _r.id;
     cur_chart = vs_dlbr_row_label(_r);
@@ -606,7 +609,7 @@ function vs_dlbr_start_download(_r)
         vs_packmgr_install(_r.id, method(self, vs_dlbr_on_download));
         return;
     }
-    vs_dlmgr_download(_r.id, _r.chartId, _r.kind, method(self, vs_dlbr_on_download));
+    vs_dlmgr_download(_r.id, _r.chartId, _r.kind, method(self, vs_dlbr_on_download), struct_get_fallback(_r, "revision", ""));
 }
 
 function vs_dlbr_on_download(_ok)
@@ -674,6 +677,7 @@ function vs_dlbr_batch_update()
     }
     update_queue = q;
     update_qidx = 0;
+    backup_count = 0;
     updating = true;
     vs_dlbr_set_status("Updating " + string(array_length(q)) + ((catalog == 3) ? " pack(s)" : " chart(s)") + " on this page...");
     vs_dlbr_batch_next();
@@ -929,6 +933,34 @@ function vs_dlbr_step()
 {
     vs_media_poll();
     started++;
+    if (backup_count > 0 && !updating)
+    {
+        if (keyboard_check_pressed(vk_escape) || keyboard_check_pressed(vk_enter) || input_check_pressed(4) || input_check_pressed(5))
+            backup_count = 0;
+        return;
+    }
+    if (live_offer != undefined)
+    {
+        var offer = live_offer;
+        if (keyboard_check_pressed(vk_escape) || input_check_pressed(5)) live_offer = undefined;
+        else if (started >= 8 && (keyboard_check_pressed(vk_enter) || input_check_pressed(4)))
+        {
+            live_offer = undefined;
+            if (vs_live_install_safe(offer.chartId)) vs_dlbr_start_download(offer);
+            else vs_dlbr_set_status("A local copy exists. Play Once leaves it unchanged.");
+        }
+        return;
+    }
+    var live = vs_live_session();
+    if (live != undefined && live.origin == "menu" && live.phase == "staging")
+    {
+        if (keyboard_check_pressed(vk_escape) || input_check_pressed(5))
+        {
+            vs_live_discard();
+            vs_dlbr_set_status("Play Once cancelled.");
+        }
+        return;
+    }
     if (keyboard_check_pressed(vk_escape) && !searching && !updating && !detail_open)
     {
         instance_destroy();
@@ -1197,6 +1229,11 @@ function vs_dlbr_draw()
     if (detail_open) vs_dlbr_draw_detail();
     if (updating) vs_dlbr_draw_dl_popup();
     if (searching) vs_dlbr_draw_search();
+    if (backup_count > 0 && !updating) vs_dlbr_draw_live_prompt("Local chart files backed up", "Check Custom Songs/.vsolbak");
+    if (live_offer != undefined) vs_dlbr_draw_live_prompt("Install " + live_offer.name + "?", "ENTER: Install / ESC: Back");
+    var live = vs_live_session();
+    if (live != undefined && live.origin == "menu" && live.phase == "staging")
+        vs_dlbr_draw_live_prompt(vs_live_transfer_label(live), "ESC: Cancel");
 
     draw_set_halign(fa_left);
     draw_set_valign(fa_top);
@@ -1283,6 +1320,9 @@ function vs_dlbr_draw_dl_popup()
         draw_text(px + 8, line2y, vs_dlbr_clip_text(fname, pw - 16));
     }
 
+    var live = vs_live_session();
+    if (live != undefined && live.origin == "wp" && live.phase == "staging")
+        frac = vs_live_transfer_progress(live);
     var barx = px + 8;
     var barw = pw - 16;
     var barh = 8;
@@ -1584,12 +1624,12 @@ function vs_dlbr_on_detail(_ok, _data)
         if (ai < 0) return;
         var rr = rows_all[ai];
         rr.checked = true;
-        var need = vs_songstore_diff(_data.files, rr.chartId);
+        var need = vs_songstore_diff(_data.files, rr.chartId, rr.kind == 0);
         if (rr.tracked)
         {
             rr.need = array_length(need);
         }
-        else if (array_length(need) == 0 && vs_songstore_has_chart(rr.chartId))
+        else if (rr.kind != 0 && array_length(need) == 0 && vs_songstore_has_chart(rr.chartId))
         {
             vs_dlmgr_write_meta(rr.chartId, rr.id, rr.name);
             rr.tracked = true;
@@ -1899,8 +1939,11 @@ function vs_dlbr_detail_buttons()
     if (r != undefined)
     {
         if (r.downloaded) array_push(b, { id: "jump", label: "Play" });
+        if (!global.vs_dlbr_from_lobby && r.kind == 0 && is_struct(detail)
+            && struct_get_fallback(detail, "liveRevision", "") != "" && is_struct(vs_dlbr_active_chart()))
+            array_push(b, { id: "live", label: "Play Once" });
         if (!r.downloaded) array_push(b, { id: "dl", label: "Get" });
-        else if (!r.tracked || r.need > 0) array_push(b, { id: "dl", label: r.tracked ? "Update" : "Get" });
+        else if ((r.tracked && r.need > 0) || (!r.tracked && r.kind != 0)) array_push(b, { id: "dl", label: r.tracked ? "Update" : "Get" });
         if (r.downloaded) array_push(b, { id: "del", label: "Del" });
     }
     array_push(b, { id: "auto", label: vs_online_preview_auto() ? "Mute" : "Auto" });
@@ -2002,6 +2045,26 @@ function vs_dlbr_detail_act(_id)
         vs_dlbr_jump_from_detail();
         return;
     }
+    if (_id == "live")
+    {
+        var row = vs_dlbr_detail_row();
+        var ch = vs_dlbr_active_chart();
+        if (row != undefined && is_struct(ch) && !global.vs_dlbr_from_lobby)
+        {
+            var diff = string_upper(vs_online_diff_api(ch.difficulty));
+            if (vs_live_fetch(row.id, row.chartId, diff, detail.liveRevision, "menu", id, vs_dlbr_live_done))
+            {
+                vs_media_stop_preview();
+                vs_dlbr_close_detail();
+            }
+            else
+            {
+                vs_dlbr_close_detail();
+                vs_dlbr_set_status("Another Play Once session is open.");
+            }
+        }
+        return;
+    }
     if (_id == "auto")
     {
         vs_dlbr_toggle_preview_auto();
@@ -2022,6 +2085,42 @@ function vs_dlbr_detail_act(_id)
             vs_dlbr_start_download(r);
         }
     }
+}
+
+function vs_dlbr_live_done(_run, _why)
+{
+    var browser = _run.context;
+    if (!instance_exists(browser) || global.vs_dlbr_from_lobby)
+    {
+        if (vs_live_session() == _run) vs_live_discard();
+        return;
+    }
+    with (browser)
+    {
+        if (_why != "") { vs_dlbr_set_status(_why); return; }
+        if (vs_live_start(_run, { clear_room: room })) instance_destroy();
+        else
+        {
+            vs_live_discard();
+            vs_dlbr_set_status("Could not start Play Once.");
+        }
+    }
+}
+
+function vs_dlbr_draw_live_prompt(_title, _hint)
+{
+    var cw = display_get_gui_width();
+    var cy = display_get_gui_height() / 2;
+    var wid = min(250, cw - 16);
+    draw_set_color(c_black);
+    draw_rectangle((cw - wid) / 2, cy - 25, (cw + wid) / 2, cy + 25, false);
+    draw_set_color(c_aqua);
+    draw_rectangle((cw - wid) / 2, cy - 25, (cw + wid) / 2, cy + 25, true);
+    draw_set_halign(fa_center);
+    draw_text(cw / 2, cy - 15, vs_dlbr_clip_text(_title, wid - 12));
+    draw_set_color(c_white);
+    draw_text(cw / 2, cy + 5, _hint);
+    draw_set_halign(fa_left);
 }
 
 function vs_dlbr_step_detail()

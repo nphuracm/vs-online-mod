@@ -89,19 +89,20 @@ vs-online-mod/
 
 ## 内置 CSM（与上游同步）
 
-本 mod 自带 Custom Songs Mod，上游是 `~/Scraps/vividstasis_re/vsmlmods/vsCSM`，当前对齐 `8eb0be4`（3.4.1 之后）。同步范围包括：
+本 mod 自带 Custom Songs Mod，上游是 `~/Scraps/vividstasis_re/vsmlmods/vsCSM`，基于 `8eb0be4`（3.4.1 之后），并同步了 Chart Resources 与热重载。同步范围包括：
 
 - `codes/`：`CustomSongs`、`CustomSongsGmk`、`Utils`、`CalculateGimmick`、`ModOUTPUT`、`parseCustomSongData`、`get_song_info_from_chart`
 - `codepatches/csm/`：CSM 的全部补丁片段
+- `codes/` 中的 `csm_chart_source` 与 `csm_reload` 与独立版 CSM 共用同一实现。主菜单的 **Reload Custom Songs** 无需重启游戏即可重新读取本地谱库。
 - `fonts/`：`fnt_monacovs` / `fnt_phosphor` / `fnt_rateimg` / `fnt_phosphor_2a`（含希腊字母与替代字体）
 
 已对齐的上游 3.4.x 行为：`load_text_mods(path, diff)` 签名与 `GLOBAL.vsm` 回退、`!obj` 时重建 gimmick 对象、note 第五列 `modExtra`、`parse_extra_value` 的字符串键语义、`jacket_animated` 动图封面、CustomStat 按实际 `.vsm`/`GLOBAL.vsm` 做缓存哈希、去掉每次开局写 `Gimmick_OutPut/` 的 dump。
 
 VSOL 保留的差异都是刻意的：双根扫描（存档区 + `program_directory`）、`chart_path` / `chart_load_dir` 分离、`vs_online_is_custom()` 分流、成绩隔离、null/路径安全与日志。
 
-音频引擎不再强制：本 mod 携带上游补过丁的 `raw/vividstasis_optimization.dll`，让「Custom」引擎能直接读 `Custom Songs/` 里的松散文件，所以 `vs_csm_force_gm_audio()` 及其所有调用都已删除，音频设置完全由玩家决定。
+本 mod 保留玩家的音频引擎设置。随附的 `raw/vividstasis_optimization.dll` 让「Custom」引擎读取 `Custom Songs/` 的文件，也能从内存播放 Ogg。
 
-**版本钉子**：该 DLL 是按 **6.2.2.2 [F3D3B703]** 的 `vividstasis_optimization.dll` 打补丁的（stock 原文件 256000 字节 / sha256 `88dc24a4…`，patched 266240 字节 / `e3bdac20…`）。游戏本体一升级，VSML 仍会在每次启动时把这个旧 DLL 盖回去，补丁偏移可能失效——升级后必须用新版 DLL 重新打补丁，或先从 `raw/` 移除该文件。另外，过去被 CSM 强制写进 `system.ini` 的 `use_gamemaker_audio=1` 不会自动改回，需要在游戏设置的 Audio Engine 里手动切回「Custom」，才会用到 patched 引擎（默认值本来就是 Custom）。
+**版本钉子**：该 DLL 是按 **6.2.2.2 [F3D3B703]** 的 `vividstasis_optimization.dll` 打补丁的（stock 原文件 256000 字节 / sha256 `88dc24a4…`，patched 284672 字节 / `2505b505…`）。游戏本体一升级，VSML 仍会在每次启动时把这个旧 DLL 盖回去，补丁偏移可能失效——升级后必须用新版 DLL 重新打补丁，或先从 `raw/` 移除该文件。另外，过去被 CSM 强制写进 `system.ini` 的 `use_gamemaker_audio=1` 不会自动改回，需要在游戏设置的 Audio Engine 里手动切回「Custom」，才会用到 patched 引擎（默认值本来就是 Custom）。
 
 ## 谱面下载管理器（首页「Chart Downloader」）
 
@@ -116,6 +117,16 @@ VSOL 保留的差异都是刻意的：双根扫描（存档区 + `program_direct
   `K` = 整页检查。无记录但内容与服务器一致的本地谱会被自动补记（兼容历史下载），内容不一致的会被保护。
 - **下载/更新**：`Enter` 下载/更新（只拉改动文件）；`G` = 整页批量更新所有「可更新」的谱（只动有记录的下载）。
 - **重载**：`R` 重新拉目录并刷新本地状态。
+
+### Play Once（只玩一次）
+
+在首页 Chart Downloader 的线上谱面详情选择难度，再选 **Play Once**。游戏把整个歌曲目录载入内存，保留原有相对路径。开场和结算沿用普通选曲流程。若本地没有此谱，结算返回后可以选择安装刚才游玩的版本。
+
+Worldcross Play 会锁定服务器上的歌曲版本，但每位玩家仍可自行选择难度。本地文件缺失或版本不符时，可以选择 **Play Once**，不改动曲库。临时游玩更换难度后，需要等待新难度载入才能就绪。使用服务器版本的房间需要所有玩家更新 VS Online 客户端。
+
+更新已安装的服务器歌曲时，客户端先验证新文件，再替换曲库中的文件。检测到本地修改或新增文件时，会把原文件保存在 `Custom Songs/.vsolbak/` 下并提示玩家。对于未记录原始文件哈希的旧安装，凡是会被替换或移除的本地文件都会备份。客户端不会改动手动安装且未追踪的歌曲目录。
+
+Play Once 支持 6.2.2.2 的 **Custom** 和 **GameMaker** 音频引擎。两者都在客户端解码原始 Ogg。若 Custom 设备无法使用，仅本次游玩切换到 GameMaker，不修改设置。请同时更新服务端、VS Online 的 GML 和随附 DLL。需要读取歌曲文件的 gimmick 模组可以使用CSM Chart Resources 接口。旧版 CGM 需要更新才能读取内存目录。参阅 [Play Once 技术说明](tools/live_audio/README.md)。
 
 ## 下载记录 / 如何辨别谱的来源
 

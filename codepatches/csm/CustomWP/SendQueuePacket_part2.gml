@@ -17,6 +17,9 @@ if (vs_online_is_custom())
         }
         catch (ex) {}
     }
+
+    for (var i = 0; i < items; ++i)
+        vs_live_wp_read_pin(obj[i], arg0);
 }
 
 buffer_delete(arg0);

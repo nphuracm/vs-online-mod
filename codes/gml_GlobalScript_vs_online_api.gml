@@ -393,17 +393,24 @@ function vs_http_looks_json(_text)
 
 // Windows runners often put http_request bodies in a buffer, or fire
 // status=0 with result "0"/empty before the JSON string arrives.
-function vs_http_async_text()
+function vs_http_live_job(_job)
+{
+    return string_starts_with(_job.path, "/api/v1/songs/")
+        && (string_pos("/live?difficulty=", _job.path) > 0 || string_pos("/live/files?revision=", _job.path) > 0);
+}
+
+function vs_http_async_text(_live = false)
 {
     var raw = ds_map_find_value(async_load, "result");
     if (raw == undefined) return "";
-    if (is_string(raw)) return vs_utf8_fix_string(raw);
+    if (is_string(raw)) return _live ? (string_byte_length(raw) <= 12000000 ? raw : "") : vs_utf8_fix_string(raw);
     var kind = typeof(raw);
     if (kind != "ref" && kind != "number") return "";
     if (is_real(raw) && raw <= 0) return "";
     if (!buffer_exists(raw)) return "";
     var sz = buffer_get_size(raw);
     if (sz <= 0) return "";
+    if (_live) return sz <= 12000000 ? csm_chart_buffer_text(raw, sz) : "";
     var pos = buffer_tell(raw);
     buffer_seek(raw, buffer_seek_start, 0);
     var out = vs_utf8_from_buffer(raw);
@@ -829,7 +836,7 @@ function vs_http_on_async()
     }
     var gmStatus = vs_http_num(ds_map_find_value(async_load, "status"), -1);
     var httpStatus = vs_http_num(ds_map_find_value(async_load, "http_status"), -1);
-    var text = vs_http_async_text();
+    var text = vs_http_async_text(vs_http_live_job(job));
     if (gmStatus == 1)
     {
         var cl = vs_http_num(ds_map_find_value(async_load, "contentLength"), -1);
@@ -925,7 +932,7 @@ function vs_http_complete(_job, _ok, _text, _status)
 
 function vs_http_finish(_job, _ok, _text, _status)
 {
-    global.vs_http_last_text = (_text == undefined) ? "" : string(_text);
+    global.vs_http_last_text = (_text == undefined || vs_http_live_job(_job)) ? "" : string(_text);
     var data = _text;
     if (_job.json)
     {
@@ -936,7 +943,7 @@ function vs_http_finish(_job, _ok, _text, _status)
             if (data == undefined || (!is_struct(data) && !is_array(data)))
             {
                 show_debug_message("VS Online: JSON parse fail http=" + string(_status)
-                    + " text=" + string_copy(string(_text), 1, 120));
+                    + (vs_http_live_job(_job) ? " (Play Once payload)" : " text=" + string_copy(string(_text), 1, 120)));
                 data = undefined;
             }
         }
@@ -1734,6 +1741,8 @@ function vs_online_upload_chart(_songIndex, _difficulty, _score)
 // This lookup does not consume the current play or submit a score.
 function vs_online_play_score_target(_songIndex, _difficulty, _log = false)
 {
+    var live = vs_live_score_target(_songIndex, _difficulty);
+    if (live != undefined) return live;
     var shatter = variable_global_exists("song_shatter") && global.song_shatter;
     var song = undefined;
     if (shatter)

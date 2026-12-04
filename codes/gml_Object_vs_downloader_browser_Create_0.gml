@@ -27,6 +27,7 @@ check_all = false;
 check_idx = 0;
 update_queue = [];
 update_qidx = 0;
+backup_count = 0;
 
 check_chart = "";
 batch_name = "";
@@ -52,4 +53,5 @@ detail_diff = "";
 detail_diff_i = 0;
 detail_stats = undefined;
 detail_me = undefined;
+live_offer = undefined;
 do_destroy = function() { };

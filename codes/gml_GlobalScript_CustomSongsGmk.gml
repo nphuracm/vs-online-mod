@@ -1,41 +1,20 @@
 // Vendored from Custom Songs Mod (upstream: ~/Scraps/vividstasis_re/vsmlmods/vsCSM).
-// Synced to 8eb0be4 (post-3.4.1): path+diff signature, GLOBAL.vsm fallback,
-// gimmick object re-created when !obj changes.
-//
-// VSOL deltas vs upstream are defensive only: getModGimmickObj can return
-// false (bad/missing asset) and file_text_open_read can fail, neither of
-// which upstream checks.
-function load_text_mods(path, diff)
+// Retains CSM's path + difficulty lookup and GLOBAL.vsm fallback.
+// Resolve handler names once the gameplay gimmick object exists.
+function load_text_mods(path, diff, _source = undefined)
 {
-    if (path == undefined) path = "";
-    var ds_mods = [];
-    var ds_mpf = [];
-    var modsDefinition = 
-    {
-        data: 
-        {
-            proxies: 0,
-            obj: "obj_base_gimmick"
-        },
-        mods: ds_mods,
-        perFrame: ds_mpf
-    };
-    var fileName = path + string(diff) + ".vsm";
-    
-    if (!file_exists(fileName))
-    {
-        fileName = path + "GLOBAL.vsm";
-        if (!file_exists(fileName)) return undefined;
-    }
-    
-    var file = file_text_open_read(fileName);
-    if (file == -1) return undefined;
+    var source = _source == undefined ? new CsmDiskChartSource(path) : _source;
+    var lines = csm_chart_mod_lines(source, diff);
+    return lines == undefined ? undefined : vs_csm_parse_mod_lines(lines);
+}
+
+function vs_csm_parse_mod_lines(lines)
+{
+    var modsDefinition = { vs_text: true, data: { proxies: 0, obj: "obj_base_gimmick" }, mods: [], perFrame: [] };
     var mode = "mods";
-    var obj_ins = getModGimmickObj(modsDefinition.data.obj);
-    while (!file_text_eof(file))
+    for (var row = 0; row < array_length(lines); row++)
     {
-        var line = file_text_readln(file);
-        line = string_trim(line);
+        var line = string_trim(lines[row]);
         
         if (line == "")
             continue;
@@ -52,21 +31,16 @@ function load_text_mods(path, diff)
             var key = string_trim(parts[0]);
             var value = string_trim(parts[1]);
             variable_struct_set(modsDefinition.data, key, value);
-            if (key == "obj")
-            {
-                if (is_struct(obj_ins) && obj_ins.isNew) instance_destroy(obj_ins.obj);
-                obj_ins = getModGimmickObj(modsDefinition.data.obj);
-            }
             continue;
         }
         if (mode == "mods")
         {
             var parts = string_split(line, ",");
             var dur = parts[1];
-            var ease = parts[2];
+            var ease = string_trim(parts[2]);
             var from = parts[3];
             var to = parts[4];
-            var modName = parts[5];
+            var modName = string_trim(parts[5]);
             var proxy = parts[6];
             var beatParts = string_split(parts[0], ":");
             var beatStart = real(beatParts[0]);
@@ -108,17 +82,52 @@ function load_text_mods(path, diff)
             var m = 
             {
                 b: real(parts[0]),
-                e: real(parts[1])
+                e: real(parts[1]),
+                fn_name: string_trim(parts[2])
             };
-            if (is_struct(obj_ins))
-            {
-                m.f = variable_struct_get(obj_ins.obj.funcs, parts[2]);
-                array_push(modsDefinition.perFrame, m);
-            }
+            array_push(modsDefinition.perFrame, m);
         }
     }
-    file_text_close(file);
 
-    if (is_struct(obj_ins) && obj_ins.isNew) instance_destroy(obj_ins.obj);
     return modsDefinition;
+}
+
+// CSM and Custom Gimmicks identify text modifiers by name. The stock
+// scheduler also needs mi. Bind against the actual object's registry, not
+// the temporary parser object, because extras can register after cc exists.
+function vs_csm_bind_text_mods(_mods, _proxyCount, _extraMods)
+{
+    var bound = [];
+    var skipped = 0;
+    for (var i = 0; i < array_length(_mods); i++)
+    {
+        var entry = _mods[i];
+        var index = variable_struct_get(global.mods, entry.m);
+        entry.ig = index != undefined;
+        if (!entry.ig) index = variable_struct_get(_extraMods, entry.m);
+        // Stock addExtraMod uses a bitwise flag and can return an int64 ID.
+        if (!is_numeric(index) || index < 0 || entry.e == undefined || entry.p != floor(entry.p)
+            || (entry.p >= 0 && entry.p >= real(_proxyCount)))
+        {
+            skipped++;
+            continue;
+        }
+        entry.mi = index;
+        array_push(bound, entry);
+    }
+    if (skipped > 0) vs_csm_play_log("Skipped " + string(skipped) + " unresolved text modifiers");
+    return bound;
+}
+
+function vs_csm_bind_text_mpf(_entries, _funcs)
+{
+    var bound = [];
+    for (var i = 0; i < array_length(_entries); ++i)
+    {
+        var entry = _entries[i];
+        var handler = variable_struct_get(_funcs, entry.fn_name);
+        if (handler == undefined) continue;
+        array_push(bound, { b: entry.b, e: entry.e, f: handler });
+    }
+    return bound;
 }

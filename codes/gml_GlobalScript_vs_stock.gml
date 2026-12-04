@@ -108,9 +108,15 @@ function vs_lobby_need_code()
     return vs_lobby_local_need_dl() ? 1 : 0;
 }
 
+function vs_lobby_chart_ack_key()
+{
+    var ack = vs_stock_ack_key();
+    return ack != "" ? ack : vs_live_wp_ack();
+}
+
 function vs_stock_write_ack(_buf)
 {
-    var ack=vs_stock_ack_key();
+    var ack = vs_lobby_chart_ack_key();
     if (ack!="" && !vs_lobby_local_need_dl()) buffer_write(_buf,buffer_string,ack);
 }
 

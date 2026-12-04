@@ -19,6 +19,7 @@ function vs_songstore_root()
 function vs_songstore_install_path(_rel)
 {
     var r = string_replace_all(string(_rel), "\\", "/");
+    if (string_starts_with(r, "/") || string_copy(r, 2, 2) == ":/") return r;
     var p = working_directory;
     if (p == undefined || p == "") return r;
     p = string_replace_all(string(p), "\\", "/");
@@ -162,34 +163,13 @@ function vs_songstore_has_chart(_chartId)
 
 function vs_songstore_ensure_dir(_dir)
 {
-    if (_dir == undefined || _dir == "") return;
     var d = string_replace_all(string(_dir), "\\", "/");
-    if (d != "" && string_char_at(d, string_length(d)) == "/") d = string_copy(d, 1, string_length(d) - 1);
-    if (d == "") return;
-    var cur = "";
-    var seg = "";
-    var i = 1;
-    var n = string_length(d);
-    while (i <= n)
-    {
-        var c = string_char_at(d, i);
-        if (c == "/")
-        {
-            if (seg != "")
-            {
-                cur = (cur == "") ? seg : (cur + "/" + seg);
-                if (!directory_exists(cur)) directory_create(cur);
-                seg = "";
-            }
-        }
-        else seg += c;
-        i++;
-    }
-    if (seg != "")
-    {
-        cur = (cur == "") ? seg : (cur + "/" + seg);
-        if (!directory_exists(cur)) directory_create(cur);
-    }
+    if (d == "" || directory_exists(d)) return;
+    if (string_ends_with(d, "/")) d = string_delete(d, string_length(d), 1);
+    if (d == "" || string_ends_with(d, ":") || directory_exists(d)) return;
+    var parent = vs_songstore_parent(d);
+    if (parent != "" && !directory_exists(parent)) vs_songstore_ensure_dir(parent);
+    directory_create(d);
 }
 
 function vs_songstore_remove_chart(_chartId)
@@ -385,7 +365,7 @@ function vs_songstore_skip_file(_name)
 {
     var n = string_lower(string(_name));
     var base = string_lower(vs_songstore_basename(_name));
-    if (base == "vs-chart.json" || base == ".vs_download.json") return true;
+    if (base == "vs-chart.json" || base == ".vs_download.json" || string_ends_with(base, ".vsolbak")) return true;
     if (vs_songstore_ends_with(n, ".stats_custom")) return true;
     if (vs_songstore_ends_with(n, ".stats")) return true;
     return false;
@@ -471,7 +451,7 @@ function vs_songstore_detail(_songId, _on_done)
     vs_songstore_fetch(0, _songId, _on_done);
 }
 
-function vs_songstore_diff(_files, _chartId)
+function vs_songstore_diff(_files, _chartId, _exact = false)
 {
     var need = [];
     var info = undefined;
@@ -505,18 +485,28 @@ function vs_songstore_diff(_files, _chartId)
         var matched = (localHash != "" && serverHash != "" && string_lower(localHash) == serverHash);
         if (!matched)
         {
-            var item = { name: f.name, url: f.url, localPath: localPath };
+            var item = { name: f.name, url: f.url, localPath: localPath, sha1: serverHash };
             if (vs_songstore_is_root_info(rel)) info = item;
             else array_push(need, item);
         }
         else if (!atTarget && legacyPath != "")
         {
-            var mv = { name: f.name, url: f.url, localPath: localPath, relocateOnly: true, relocateFrom: legacyPath };
+            var mv = { name: f.name, url: f.url, localPath: localPath, sha1: serverHash, relocateOnly: true, relocateFrom: legacyPath };
             if (vs_songstore_is_root_info(rel)) info = mv;
             else array_push(need, mv);
         }
     }
     if (info != undefined) array_push(need, info);
+    if (_exact)
+    {
+        var local = vs_song_update_scan(vs_csm_save_songs_root() + _chartId + "/", {});
+        if (is_struct(local))
+        {
+            var names = struct_get_names(local.files);
+            for (var i = 0; i < array_length(names); i++)
+                if (!struct_exists(seen, names[i])) array_push(need, { name: names[i], extra: true });
+        }
+    }
     return need;
 }
 
@@ -712,10 +702,10 @@ function vs_songstore_dl_init()
     }
 }
 
-function vs_songstore_download_file(_url, _localPath, _on_done)
+function vs_songstore_download_file(_url, _localPath, _on_done, _sha = "")
 {
     vs_songstore_dl_init();
-    array_push(global.vs_dl_q, { url: _url, localPath: _localPath, on_done: _on_done });
+    array_push(global.vs_dl_q, { url: _url, localPath: _localPath, on_done: _on_done, sha1: _sha });
     vs_songstore_dl_schedule();
 }
 
@@ -768,6 +758,7 @@ function vs_songstore_dl_pump()
     if (file_exists(tmp)) file_delete(tmp);
     global.vs_dl_state.url = url;
     global.vs_dl_state.localPath = job.localPath;
+    global.vs_dl_state.sha1 = job.sha1;
     global.vs_dl_state.tmpPath = tmp;
     global.vs_dl_state.on_done = job.on_done;
     global.vs_dl_state.got = 0;
@@ -807,6 +798,11 @@ function vs_songstore_dl_commit(_ok)
     var tmp = st.tmpPath;
     var src = vs_songstore_tmp_src(tmp);
     var dest = st.localPath;
+    if (_ok && st.sha1 != "" && (src == "" || string_lower(sha1_file(src)) != st.sha1))
+    {
+        _ok = false;
+        vs_songstore_set_err("The file changed during the download.");
+    }
     if (_ok)
     {
         if (src != "")
