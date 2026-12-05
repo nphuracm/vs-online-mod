@@ -822,7 +822,6 @@ function vs_online_init()
         var _cm = instance_create_depth(0, 0, 0, oCoroutineManager);
         _cm.persistent = true;
     }
-    vs_ws_start_listener();
     if (vs_online_is_custom())
     {
         vs_online_rating_cache_apply();

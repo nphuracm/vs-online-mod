@@ -10,10 +10,8 @@
 // URL is a full ws(s)://host/path?query string; port is a separate arg
 // (do not put :443 inside the URL — GM would append it again).
 //
-// Async delivery: a long-lived coroutine registered via
-// __CoroutineAwaitAsync("networking", ...) receives every async networking
-// event (oCoroutineManager_Other_68 -> CoroutineEventHook) and funnels it into
-// vs_ws_handle_net_event().
+// The Async Networking patch calls vs_ws_handle_net_event() directly after
+// the stock CoroutineEventHook(). No WebSocket coroutine is needed.
 // ============================================================================
 
 // --- state -----------------------------------------------------------------
@@ -103,24 +101,6 @@ function vs_ws_parse_base()
 }
 
 // --- lifecycle -------------------------------------------------------------
-
-function vs_ws_start_listener()
-{
-    if (variable_global_exists("vs_ws_listener_started") && variable_global_get("vs_ws_listener_started"))
-    {
-        return;
-    }
-    global.vs_ws_listener_started = true;
-    __CoroutineBegin(function()
-    {
-        __CoroutineAwaitAsync("networking", function()
-        {
-            vs_ws_handle_net_event();
-            return false;
-        });
-    });
-    __CoroutineEnd();
-}
 
 // Open a connection. _path is the full request path incl. query,
 // e.g. "/api/v1/lobbies/ABC123/ws?token=…".

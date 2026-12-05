@@ -1,8 +1,7 @@
 // ============================================================================
 // vs_online_api.gml — REST layer + identity + achievements + leaderboards
 //
-// All HTTP goes through the game's coroutine library:
-//   __CoroutineAwaitAsync("http", cb)  (async event 62 -> "http")
+// The Async HTTP patch calls vs_http_on_async() after the stock coroutine hook.
 // Identity is a guest player minted by POST /api/v1/players; the playerId +
 // bearer token are persisted into the `vsonline` config file.
 //

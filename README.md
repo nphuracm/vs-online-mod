@@ -7,7 +7,7 @@
 ## 设计要点
 
 - **总开关**：设置里新增「Custom Server」选项。**关闭（默认）= 完全原版 Steam 行为**；开启 = 所有联网功能走自定义服务器。所有改动都经 `vs_online_is_custom()` 这一个动态 bool 门控。
-- **异步**：复用游戏自带的协程框架（`oCoroutineManager` + `CoroutineAwaitAsync("http"/"networking", cb)`）。
+- **异步**：在 `oCoroutineManager` 的 HTTP 和 Networking 事件中保留原版协程钩子，再调用 VS Online 的事件处理函数。
 - **WebSocket**：GameMaker 原生 `network_socket_wss` / `network_socket_ws`（TLS 由 runner 做）。
 - **成绩隔离**：自定义服务器时使用带后缀的独立存档文件，不污染原版成绩。
 
