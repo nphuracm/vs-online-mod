@@ -40,42 +40,13 @@ function vs_live_score_target(_songIndex, _diff)
     return { chartId: "community/" + run.cid, difficulty: run.diff, sha1: run.sha };
 }
 
+// Keep these symbols for the script table in existing patched game data.
+// The transfer path does not call them.
 function vs_live_chart_valid(_chart)
 {
-    var notes = _chart.notes;
-    if (array_length(notes) > 60000) return false;
-    var hits = 0;
-    for (var i = 0; i < array_length(notes); ++i)
-    {
-        var n = notes[i];
-        if (!(n.time >= -60000 && n.time <= 660000) || n.type != floor(n.type) || n.lane != floor(n.lane)) return false;
-        switch (n.type)
-        {
-            case 0: case 2: case 6:
-                if (n.lane < 0 || n.lane >= 4) return false;
-                hits++;
-                if (n.type == 2)
-                {
-                    var hold = vs_csm_note_extra_get(n.extra, 1, -1);
-                    if (!(hold >= n.time && hold <= 660000)) return false;
-                }
-                break;
-            case 1: case 7: case 8:
-                if (n.lane < 0 || n.lane >= 3) return false;
-                hits++;
-                break;
-            case 3:
-                var bpm = real(vs_csm_note_extra_get(n.extra, 1, 0));
-                if (!(bpm > 0 && bpm <= 2000)) return false;
-                break;
-        }
-    }
-    return hits > 0;
+    return vs_csm_bounded_chart_valid(_chart);
 }
 
-// Mounted .vsm uses the same object, proxy and MPF grammar as installed
-// charts. The shared parser validates too; this keeps the Play Once error
-// message specific to the mount path.
 function vs_live_mods_valid(_lines)
 {
     return vs_csm_mods_valid(_lines);
@@ -118,7 +89,7 @@ function vs_live_fetch(_id, _cid, _diff, _revision, _origin, _context, _done)
     if (slot < 0) return false;
     var run = { sid: _id, cid: _cid, diff: _diff, slot: slot, revision: _revision, origin: _origin,
         context: _context, done: _done, phase: "staging", audio_name: "",
-        duration: 0, chart: undefined, modLines: [], source: new CsmMemoryChartSource(), cursor: 0, chunkOffset: 0, chunkBuffer: -1, received: 0,
+        duration: 0, chart: undefined, source: new CsmMemoryChartSource(), cursor: 0, chunkOffset: 0, chunkBuffer: -1, received: 0,
         manifest: undefined, jacket: -1, record: undefined,
         song: undefined, sha: "", noteCount: 0, install: false, restart: false, failedLaunch: false, returnRoom: room };
     global.vs_live_run = run;
@@ -157,7 +128,7 @@ function vs_live_fetch_done(_ok, _data, _status)
         vs_live_finish_fetch(run, "Song revision does not match.");
         return;
     }
-    if (!struct_exists(_data, "mountCount") || !is_struct(struct_get_fallback(_data, "entry", undefined)))
+    if (!struct_exists(_data, "mountCount"))
     {
         vs_live_finish_fetch(run, "This server needs the Download Play folder update.");
         return;
@@ -220,7 +191,6 @@ function vs_live_check_manifest(_data)
     var names = {};
     var dirs = {};
     var total = 0;
-    var chart = -1, audio = -1;
     for (var i = 0; i < array_length(_data.entries); i++)
     {
         var file = _data.entries[i];
@@ -241,11 +211,7 @@ function vs_live_check_manifest(_data)
         }
         total += file.size;
         if (total > 268435456) return "The song folder exceeds the Download Play memory limit.";
-        if (name == _data.entry.chart) chart = file.size;
-        if (name == _data.entry.audio) audio = file.size;
     }
-    if (chart <= 0 || chart > 2097152) return "Invalid Download Play chart file.";
-    if (audio <= 0 || audio > 12582912) return "Invalid Download Play soundtrack.";
     _data.mountBytes = total;
     return "";
 }
@@ -311,29 +277,20 @@ function vs_live_mount_batch(_run, _data)
 
 function vs_live_stage(_run, _data)
 {
+    // The mount is complete. Playback uses the catalog's resource names.
+    var entry = struct_get_fallback(_data, "entry", undefined);
+    if (!is_struct(entry)) return "The server did not supply playback metadata.";
     var source = _run.source;
-    var chartName = _data.entry.chart;
-    var audioName = _data.entry.audio;
-    var chartSize = source.file_size(chartName);
-    var audioSize = source.file_size(audioName);
-    if (chartSize <= 0 || chartSize > 2097152) return "Invalid Download Play chart file.";
-    if (audioSize <= 0 || audioSize > 12582912) return "Invalid Download Play soundtrack.";
+    var chartName = struct_get_fallback(entry, "chart", "");
+    var audioName = struct_get_fallback(entry, "audio", "");
     _run.chart = load_text_chart("", _run.diff, source, chartName, false);
-    if (!vs_live_chart_valid(_run.chart)) return "Invalid Download Play chart data.";
-    var mods = csm_chart_mod_name(source, _run.diff);
-    if (mods != undefined && source.file_size(mods) > 2097152) return "Download Play modifier file exceeds the memory limit.";
-    var lines = csm_chart_mod_lines(source, _run.diff);
-    if (lines != undefined)
-    {
-        if (!vs_live_mods_valid(lines)) return "Invalid Download Play modifier data.";
-        _run.modLines = lines;
-    }
+    if (array_length(_run.chart.notes) == 0) return "CSM could not load a playable chart.";
     var why = vs_live_prepare_audio(_run, audioName);
     if (why != "") return why;
     _run.sha = source.sha1(chartName);
     _run.noteCount = _data.noteCount;
     _run.song = vs_live_song_row(_data, _run.slot);
-    var cover = struct_get_fallback(_data.entry, "jacket", "");
+    var cover = struct_get_fallback(entry, "jacket", "");
     if (cover != "")
     {
         _run.jacket = source.load_sprite(cover, 1, false, true, 0, 0);
@@ -366,6 +323,7 @@ function vs_live_prepare_audio(_run, _name)
 {
     var why = vs_live_block_reason();
     if (why != "") return why;
+    if (_run.source.file_size(_name) <= 0) return "The soundtrack is missing or empty.";
     _run.audio_name = _name;
     return "";
 }
@@ -393,9 +351,7 @@ function vs_live_chart(_cid, _diff)
 {
     var run = vs_live_room_run();
     if (run == undefined || run.phase != "playing" || run.song.chart_id != _cid || run.diff != _diff) return undefined;
-    var mods = undefined;
-    if (array_length(run.modLines) > 0) mods = vs_csm_parse_mod_lines(run.modLines);
-    return { notes: run.chart.notes, mods: mods };
+    return { notes: run.chart.notes, mods: load_text_mods("", run.diff, run.source) };
 }
 
 function vs_live_start_audio(_run)
@@ -428,7 +384,6 @@ function vs_live_drop_media(_run)
     _run.chunkBuffer = -1;
     _run.manifest = undefined;
     _run.chart = undefined;
-    _run.modLines = [];
     var source = struct_get_fallback(_run, "source", undefined);
     if (is_struct(source))
     {

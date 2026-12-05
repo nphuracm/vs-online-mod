@@ -41,25 +41,30 @@ function vs_folder_sprite_pixels(_spr, _frame)
 if (!vs_folder_probe(csm_vfs_image_ready(), "bundled image decoder ready")) exit;
 var source = new CsmMemoryChartSource();
 var run = { source: source, cursor: 0, chunkOffset: 0, chunkBuffer: -1, received: 0, cid: "probe",
-    revision: "fixture", audio_name: "", chart: undefined, modLines: [] };
+    revision: "fixture", audio_name: "", chart: undefined };
 global.vs_live_run = run;
 var cover = vs_folder_fixture("Assets/future-extension.custom", "probe.png");
 var mpf = vs_folder_text("cmpf/GLOBAL.Pulse.vsmpf", "::Main::\n");
 var text = vs_folder_text("other/path/story.TXT", "hello\r\nworld");
 var vsv = vs_folder_text("FINALE.vsv", "addVelo(0,1)");
 var raw = vs_folder_text("opaque/blob.bin", "data");
-var chartFile = vs_folder_text("FINALE.vsc", "0.00,0,1\n100.00,0,2");
-var large = buffer_create(8388611, buffer_fixed, 1);
-buffer_seek(large, buffer_seek_start, 8388610);
-buffer_write(large, buffer_u8, 73);
-var first = { name: "large.bin", size: 8388611, sha1: string_lower(buffer_sha1(large, 0, 8388611)),
+var chartFile = vs_folder_text("FINALE.vsc", "0.00,0,1\n2205,2,3,1761");
+var largeSize = 13 * 1024 * 1024;
+var large = buffer_create(largeSize, buffer_fixed, 1);
+buffer_poke(large, largeSize - 1, buffer_u8, 73);
+var first = { name: "large.wav", size: largeSize, sha1: string_lower(buffer_sha1(large, 0, largeSize)),
     offset: 0, bytes: buffer_base64_encode(large, 0, 8388608) };
 var last = struct_copy(first);
 last.offset = 8388608;
-last.bytes = buffer_base64_encode(large, 8388608, 3);
+last.bytes = buffer_base64_encode(large, last.offset, largeSize - last.offset);
 buffer_delete(large);
 var items = [first, cover, mpf, text, vsv, raw, chartFile];
 run.manifest = { mountCount: array_length(items), entries: items };
+var manifestError = vs_live_check_manifest(run.manifest);
+if (!vs_folder_probe(manifestError == "", "mount does not require playback roles " + manifestError)) exit;
+run.manifest.entry = { chart: chartFile.name, audio: first.name };
+manifestError = vs_live_check_manifest(run.manifest);
+if (!vs_folder_probe(manifestError == "", "same limit for soundtrack and opaque files " + manifestError)) exit;
 for (var i = 0; i < array_length(items); i++) items[i].offset = 0;
 var why = vs_live_mount_batch(run, { revision: run.revision, cursor: 0, offset: 0, next: 0, nextOffset: 8388608, files: [first] });
 if (!vs_folder_probe(why == "" && run.chunkBuffer >= 0, "retain partial file " + why)) exit;
@@ -67,9 +72,10 @@ why = vs_live_mount_batch(run, { revision: run.revision, cursor: 0, offset: 8388
     files: [last, cover, mpf, text, vsv, raw, chartFile] });
 if (!vs_folder_probe(why == "" && run.chunkBuffer == -1, "finish partial file " + why)) exit;
 if (!vs_folder_probe(source.seal() && !source.exists("../probe.png"), "seal and scope")) exit;
-if (!vs_folder_probe(source.file_size("large.bin") == 8388611 && source.sha1("large.bin") == first.sha1, "assembled file size and hash")) exit;
-var chart = load_text_chart("", "FINALE", source);
-if (!vs_folder_probe(array_length(chart.notes) == 2 && chart.notes[1].lane == 2, "bundled CSM reads the memory chart")) exit;
+if (!vs_folder_probe(source.file_size(first.name) == largeSize && source.sha1(first.name) == first.sha1, "assembled file size and hash")) exit;
+var chart = load_text_chart("", "FINALE", source, chartFile.name, false);
+if (!vs_folder_probe(array_length(chart.notes) == 2 && chart.notes[1].time == 2205 && chart.notes[1].lane == 3
+    && vs_csm_note_extra_get(chart.notes[1].extra, 1, undefined) == 1761, "CSM preserves reverse holds in memory")) exit;
 var paths = source.list("OTHER/path");
 if (!vs_folder_probe(array_length(paths) == 1 && paths[0] == "story.TXT", "case-insensitive lookup")) exit;
 var lines = csm_chart_text_lines(source.read_text("OTHER/path/story.txt"));

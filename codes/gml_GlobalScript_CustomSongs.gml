@@ -39,15 +39,51 @@ function load_text_chart(path, diff, _source = undefined, _entry = undefined, _w
         diff = picked.diff;
     }
     if (entry == undefined) entry = string(diff) + ".vsc";
-    var text = source.read_text(entry);
+    var text = csm_chart_read_playback_text(source, entry);
     if (text == undefined) return vs_csm_empty_chart();
-    var modDefinition = undefined;
-    if (_with_mods)
+    var modDefinition = _with_mods ? load_text_mods(path, diff, source) : undefined;
+    var chart = vs_csm_parse_chart_lines(csm_chart_text_lines(text), modDefinition, entry);
+    if (source.kind == "memory" && !vs_csm_bounded_chart_valid(chart))
     {
-        try { modDefinition = load_text_mods(path, diff, source); }
-        catch (_m) { vs_csm_play_log("vsm fail " + string(diff) + " " + string(_m)); }
+        vs_csm_play_log("Chart outside playback limits: " + entry);
+        return vs_csm_empty_chart();
     }
-    return vs_csm_parse_chart_lines(csm_chart_text_lines(text), modDefinition, entry);
+    return chart;
+}
+
+// Bound the engine work for a chart from a remote source.
+function vs_csm_bounded_chart_valid(_chart)
+{
+    var notes = _chart.notes;
+    if (array_length(notes) > 60000) return false;
+    var hits = 0;
+    for (var i = 0; i < array_length(notes); ++i)
+    {
+        var n = notes[i];
+        if (!(n.time >= -60000 && n.time <= 660000) || n.type != floor(n.type) || n.lane != floor(n.lane)) return false;
+        switch (n.type)
+        {
+            case 0: case 2: case 6:
+                if (n.lane < 0 || n.lane >= 4) return false;
+                hits++;
+                if (n.type == 2)
+                {
+                    var hold = vs_csm_note_extra_get(n.extra, 1, undefined);
+                    // The game accepts holds that end before their start.
+                    if (hold == undefined || !(hold >= -60000 && hold <= 660000)) return false;
+                }
+                break;
+            case 1: case 7: case 8:
+                if (n.lane < 0 || n.lane >= 3) return false;
+                hits++;
+                break;
+            case 3:
+                var bpm = real(vs_csm_note_extra_get(n.extra, 1, 0));
+                if (!(bpm > 0 && bpm <= 2000)) return false;
+                break;
+        }
+    }
+    return hits > 0;
 }
 
 function vs_csm_parse_chart_lines(lines, modDefinition, source)

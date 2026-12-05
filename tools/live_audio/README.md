@@ -2,7 +2,7 @@
 
 Download Play supplies the whole server song folder to the CSM memory source. It retains every file and its relative path. It does not add the song to the local library.
 
-Download Play requires the Custom audio setting and a Reaver build with audio VFS support. In the Downloader, the button reads **DLPlay**. If the player selects GameMaker audio, Download Play cannot start. Installed charts can still use GameMaker audio.
+Download Play requires the Custom audio setting and a Reaver build that accepts VFS files up to 64 MiB. In the Downloader, the button reads **DLPlay**. If the player selects GameMaker audio, Download Play cannot start. Installed charts can still use GameMaker audio.
 
 Reaver reads Ogg from the VFS. The bundled Windows decoder reads PNG, JPEG, GIF, and BMP through Windows Imaging Component. It reads the first GIF frame. GameMaker turns the decoded pixels into sprites and splits strips into sub-images. If the decoder is missing or incompatible, Download Play cannot start. Download Play does not write media files to disk.
 
@@ -22,6 +22,8 @@ The server includes `liveRevision` in the song detail. `GET /api/v1/songs/:id/li
 
 The client requests the manifest with `mount=1`. It checks the size of each file and the total before downloading. The client reads `GET /api/v1/songs/:id/live/files` with a file cursor and byte offset. Each response contains at most 8 MiB of file data before base64 encoding. The server returns HTTP 409 if the pinned revision changes. The client verifies each completed file against the manifest. The mount accepts up to 4,096 files, 64 MiB per file, and 256 MiB in total.
 
+The transport applies these limits to every file. It does not inspect file contents or filter files by extension. The manifest names the playback resources. CSM and Reaver read those resources from the mount. Their limits on chart parsing and audio decoding still apply.
+
 The response includes `canInstall`, which controls the offer after solo results. The server currently returns true. To add a play-only rule, apply it to every install and export route. Pack exports must use the same rule. The rule cannot prevent a modified client from retaining playback bytes.
 
 ## Read the chart folder in a mod
@@ -29,6 +31,16 @@ The response includes `canInstall`, which controls the offer after solo results.
 The bundled CSM exposes `global.csm_chart_resources.active(chart_id)` during gameplay. Use the source to list files or read text and bytes by relative path. Each reader owns the buffers or sprites that it creates. Keep file-format parsing in the reader mod.
 
 The in-game data source supplies the same interface for installed charts and Download Play. It does not translate direct calls to GameMaker or operating system file functions.
+
+## Build the Windows packages
+
+Build the image DLL from [the bundled source](../../vendor/csm-vfs-image/README.md). Build Reaver Engine with its Windows build script. Use the Custom Gimmicks checkout, not a copy from a local installation.
+
+```fish
+./dist_build.fish --image-dll "$image_dll" --reaver-dll "$reaver_dll" "$cgm_source"
+```
+
+Set the three variables to the DLL paths and the Custom Gimmicks source directory. The script writes three mod archives to `dist/`. Test the archives with VSML against an unmodified `data.win`. If the loader does not copy files from `raw/`, copy the two DLLs to the game directory.
 
 ## Test Download Play
 
@@ -38,7 +50,7 @@ To test the audio requirement, replace the pre-init Create event with `probe_aud
 
 For Custom, use the drop-in Reaver DLL. Replace the pre-init Create event with `probe_custom_sync.gml`. Read the `VS_SYNC_PROBE` lines. The probe compares the playback clock with elapsed time after idle, seek, pause, and restart.
 
-For the folder probe, put a 4×2 PNG beside `data.win`. Name the file `probe.png`. You can also add `probe.jpg` and `probe.gif` to compare those formats with GameMaker. Replace the pre-init Create event with `probe_folder.gml`. Read the `VS_FOLDER_PROBE` lines in the game log.
+For the folder probe, put a 4×2 PNG beside `data.win`. Name the file `probe.png`. You can also add `probe.jpg` and `probe.gif` to compare those formats with GameMaker. Replace the pre-init Create event with `probe_folder.gml`. Read the `VS_FOLDER_PROBE` lines in the game log. The probe transfers a 13 MiB file. It shows whether CSM preserves a hold with an end time before its start time.
 
 ## Test Worldcross Play
 
@@ -55,4 +67,4 @@ In an isolated game copy with VS Online applied, replace the pre-init Create eve
 
 ## Test text chart modifiers
 
-Apply the VS Online GML patches to an isolated game copy. Copy `fixtures/GimmickProbe/` beside `data.win`. Replace the pre-init Create event with `probe_gimmicks.gml`. Empty the Create, Step 1, Draw, and Clean Up events of `cc` for this probe. Read the `VS_GIMMICK_PROBE` results in the game log.
+Apply the VS Online GML patches to an isolated game copy. Copy `fixtures/GimmickProbe/` beside `data.win`. Replace the pre-init Create event with `probe_gimmicks.gml`. Empty the Create, Step 1, Draw, and Clean Up events of `cc` for this probe. Read the `VS_GIMMICK_PROBE` results in the game log. The probe compares legacy beat ranges and section labels from disk and memory.

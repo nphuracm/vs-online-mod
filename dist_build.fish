@@ -1,10 +1,12 @@
 #!/usr/bin/env fish
-# Usage: ./dist_build.fish [path-to-Custom-Gimmicks-Mod]
+# Usage: ./dist_build.fish [--image-dll DLL] [--reaver-dll DLL] [path-to-Custom-Gimmicks-Mod]
 
+argparse 'image-dll=' 'reaver-dll=' -- $argv
+or exit 1
 set -l mod_dir (realpath -- (path dirname (status filename)))
 set -l dist $mod_dir/dist
 if test (count $argv) -gt 1
-    echo 'Usage: ./dist_build.fish [path-to-Custom-Gimmicks-Mod]' >&2
+    echo 'Usage: ./dist_build.fish [--image-dll DLL] [--reaver-dll DLL] [path-to-Custom-Gimmicks-Mod]' >&2
     exit 1
 end
 for tool in tar zip unzip
@@ -24,9 +26,23 @@ if test (count $argv) -eq 1
     end
 end
 
-for file in raw/csm_vfs_image.dll codes/gml_GlobalScript_csm_vfs_image.gml vendor/csm-vfs-image/src/vfs_image.c
-    if not test -s $mod_dir/$file
+set -l image_dll $mod_dir/raw/csm_vfs_image.dll
+if set -q _flag_image_dll
+    set image_dll (realpath -- $_flag_image_dll)
+    or exit 1
+end
+for file in $image_dll $mod_dir/codes/gml_GlobalScript_csm_vfs_image.gml $mod_dir/vendor/csm-vfs-image/src/vfs_image.c
+    if not test -s $file
         echo "dist_build: missing bundled CSM VFS image component: $file" >&2
+        exit 1
+    end
+end
+set -l reaver_dll
+if set -q _flag_reaver_dll
+    set reaver_dll (realpath -- $_flag_reaver_dll)
+    or exit 1
+    if not test -s $reaver_dll
+        echo "dist_build: missing Reaver DLL: $reaver_dll" >&2
         exit 1
     end
 end
@@ -37,7 +53,7 @@ function clean_dist_stage --on-event fish_exit --inherit-variable scratch
     rm -rf -- $scratch
 end
 
-function make_mod_zip --inherit-variable scratch --argument-names source folder archive
+function make_mod_zip --inherit-variable scratch --argument-names source folder archive image_dll
     if not test -f $source/codepatches.json
         echo "dist_build: no codepatches.json in $source" >&2
         return 1
@@ -58,6 +74,15 @@ function make_mod_zip --inherit-variable scratch --argument-names source folder 
         echo "dist_build: could not stage $source" >&2
         return 1
     end
+    if test -n "$image_dll"
+        mkdir -p -- $tree/$folder/raw
+        and cp -- $image_dll $tree/$folder/raw/csm_vfs_image.dll
+        or return 1
+    end
+    zip_mod_tree $tree $folder $archive
+end
+
+function zip_mod_tree --inherit-variable scratch --argument-names tree folder archive
     pushd $tree
     or return 1
     zip -q -r -X $scratch/$archive $folder
@@ -69,10 +94,19 @@ function make_mod_zip --inherit-variable scratch --argument-names source folder 
     end
 end
 
-make_mod_zip $mod_dir (path basename $mod_dir) VS-Online-Mod.zip
+make_mod_zip $mod_dir vs-online-mod VS-Online-Mod.zip $image_dll
 or exit 1
 if test -n "$cgm_dir"
     make_mod_zip $cgm_dir 'Custom Gimmicks' Custom-Gimmicks-Chart-Folder.zip
+    or exit 1
+end
+
+if test -n "$reaver_dll"
+    set -l tree (mktemp -d -- $scratch/reaver.XXXXXX)
+    or exit 1
+    mkdir -p -- $tree/Reaver-Engine/raw
+    and cp -- $reaver_dll $tree/Reaver-Engine/raw/vividstasis_optimization.dll
+    and zip_mod_tree $tree Reaver-Engine Reaver-Engine.zip
     or exit 1
 end
 

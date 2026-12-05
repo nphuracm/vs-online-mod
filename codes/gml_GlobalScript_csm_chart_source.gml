@@ -51,11 +51,22 @@ function csm_chart_mod_name(_source, _diff)
     return _source.exists("GLOBAL.vsm") ? "GLOBAL.vsm" : undefined;
 }
 
+// Bound text expansion in CSM. The mount also exposes larger files as raw bytes.
+function csm_chart_read_playback_text(_source, _name)
+{
+    if (_source.kind == "memory" && _source.file_size(_name) > 2097152)
+    {
+        vs_csm_play_log("Text file exceeds the CSM playback limit: " + _name);
+        return undefined;
+    }
+    return _source.read_text(_name);
+}
+
 function csm_chart_mod_lines(_source, _diff)
 {
     var name = csm_chart_mod_name(_source, _diff);
     if (name == undefined) return undefined;
-    var text = _source.read_text(name);
+    var text = csm_chart_read_playback_text(_source, name);
     return text == undefined ? undefined : csm_chart_text_lines(text);
 }
 

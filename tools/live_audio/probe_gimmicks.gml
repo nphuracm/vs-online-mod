@@ -33,10 +33,10 @@ ctrl.tweens = [];
 
 // Download Play calls the same parser on lines from its verified RAM buffer.
 var lines = ["!proxies:1", "0,1,linear,0,1,uialpha,-1", "1,1,linear,0,1,prx,0"];
-if (!vs_gimmick_probe_assert(vs_live_mods_valid(lines), "valid RAM modifiers")) exit;
-if (!vs_gimmick_probe_assert(!vs_live_mods_valid(["1,1,linear,0,1,prx,0"]), "proxy out of range")) exit;
+if (!vs_gimmick_probe_assert(vs_csm_mods_valid(lines), "valid RAM modifiers")) exit;
+if (!vs_gimmick_probe_assert(!vs_csm_mods_valid(["1,1,linear,0,1,prx,0"]), "proxy out of range")) exit;
 var unknown = ["1,1,linear,0,1,unknown_probe_mod,-1"];
-if (!vs_gimmick_probe_assert(vs_live_mods_valid(unknown), "defer name lookup until bind")) exit;
+if (!vs_gimmick_probe_assert(vs_csm_mods_valid(unknown), "defer name lookup until bind")) exit;
 if (!vs_gimmick_probe_assert(array_length(vs_csm_bind_text_mods(vs_csm_parse_mod_lines(unknown).mods, 0, {})) == 0, "ignore unresolved modifier")) exit;
 // Custom Gimmicks can register global IDs above the stock range of 0–127.
 var extended = function() {};
@@ -66,5 +66,20 @@ fx.updateMods();
 if (!vs_gimmick_probe_assert(array_length(fx.modlist) == 2 && array_length(ctrl.tweens) == 1
     && array_length(ctrl.callbacks) == 1 && ctrl.callbacks[0] == callback
     && !fx.modlist[1].ig && fx.modlist[1].mi >= 128, "installed global and object-local modifiers scheduled")) exit;
+// Keep compatibility with older .vsm range syntax and section labels.
+var legacyDir = program_directory + "GimmickProbe/";
+var legacyDisk = load_text_mods(legacyDir, "ENCORE");
+var buf = buffer_load(legacyDir + "ENCORE.vsm");
+var mount = new CsmMemoryChartSource();
+if (!vs_gimmick_probe_assert(buffer_exists(buf) && mount.add("Encore.vsm", buf, buffer_get_size(buf), "")
+    && mount.seal(), "mount legacy .vsm")) exit;
+var legacyRam = load_text_mods("", "ENCORE", mount);
+if (!vs_gimmick_probe_assert(is_struct(legacyDisk) && is_struct(legacyRam)
+    && array_length(legacyRam.mods) == 8 && legacyRam.mods[2].b == 12 && legacyRam.mods[6].b == 21
+    && legacyRam.mods[7].p == -1 && struct_get(legacyRam.data, "label") == "section: intro"
+    && json_stringify(legacyDisk.mods) == json_stringify(legacyRam.mods), "disk and RAM agree on legacy .vsm")) exit;
+if (!vs_gimmick_probe_assert(!vs_csm_mods_valid(["10(:12:0),1,linear,0,1,uialpha,-1"])
+    && !vs_csm_mods_valid(["0:20000,1,linear,0,1,uialpha,-1"]), "bound legacy and plain ranges")) exit;
+mount.close();
 show_debug_message("VS_GIMMICK_PROBE PASS");
 game_end();
