@@ -1078,6 +1078,20 @@
         "OnMiss": "Error"
     },
     {
+        "Entry": "gml_Object_o_songselect_newconfirm_Draw_0",
+        "Find": "        else\n        {\n            draw_set_halign(fa_right);\n            draw_text_outlined(203, 11 + (i * 18), format_score(global.highscores.normal[song.song_id][i].score), 16777215, 0);\n            score_width = string_width(format_score(global.highscores.normal[song.song_id][i].score));\n        }\n        draw_text_outlined(203 - score_width - 6, 11 + (i * 18), get_grade_string(get_score_grade(global.highscores.normal[song.song_id][i].score)), 16777215, 0);",
+        "ExternalFile": "confirm_draw_pb.gml",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_songselect_newconfirm_Draw_64",
+        "Find": "        else\n        {\n            draw_set_halign(fa_right);\n            draw_text_outlined(203, 11 + (i * 18), format_score(global.highscores.normal[song.song_id][i].score), 16777215, 0);\n            score_width = string_width(format_score(global.highscores.normal[song.song_id][i].score));\n        }\n        draw_text_outlined(203 - score_width - 6, 11 + (i * 18), get_grade_string(get_score_grade(global.highscores.normal[song.song_id][i].score)), 16777215, 0);",
+        "ExternalFile": "confirm_draw_pb.gml",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
         "Entry": "gml_Object_o_songselect_newconfirm_Other_10",
         "Find": "if (diff_opt != undefined)",
         "Value": "vs_lobby_confirm_ensure_autoplay();\nif (diff_opt != undefined)",

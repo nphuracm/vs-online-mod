@@ -7,7 +7,9 @@ function vs_lobby_wp_difficulties()
 
 function vs_lobby_wp_has_slot(_slot)
 {
-    return is_real(_slot) && floor(_slot) == _slot && _slot >= 0 && _slot < 4;
+    // buffer_read(..., buffer_s8) returns int32, which is_real() rejects.
+    return (is_real(_slot) || is_int32(_slot) || is_int64(_slot))
+        && _slot >= 0 && _slot < 4 && floor(_slot) == _slot;
 }
 
 function vs_lobby_wp_slot(_diff)
