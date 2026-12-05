@@ -22,9 +22,26 @@ function vs_folder_text(_name, _text)
     buffer_delete(from);
     return entry;
 }
-var source = new CsmMemoryChartSource(vs_live_decode_sprite);
+// Compare each VFS frame with GameMaker's file loader, including RGBA and origin.
+function vs_folder_sprite_pixels(_spr, _frame)
+{
+    var w = sprite_get_width(_spr), h = sprite_get_height(_spr);
+    var surf = surface_create(w, h);
+    var pixels = [];
+    surface_set_target(surf);
+    draw_clear_alpha(c_black, 0);
+    draw_sprite(_spr, _frame, sprite_get_xoffset(_spr), sprite_get_yoffset(_spr));
+    for (var yy = 0; yy < h; yy++)
+        for (var xx = 0; xx < w; xx++) array_push(pixels, surface_getpixel_ext(surf, xx, yy));
+    surface_reset_target();
+    surface_free(surf);
+    return json_stringify(pixels);
+}
+
+if (!vs_folder_probe(csm_vfs_image_ready(), "bundled image decoder ready")) exit;
+var source = new CsmMemoryChartSource();
 var run = { source: source, cursor: 0, chunkOffset: 0, chunkBuffer: -1, received: 0, cid: "probe",
-    revision: "fixture", backend: "", audio: -1, chart: undefined, modLines: [] };
+    revision: "fixture", audio_name: "", chart: undefined, modLines: [] };
 global.vs_live_run = run;
 var cover = vs_folder_fixture("Assets/future-extension.custom", "probe.png");
 var mpf = vs_folder_text("cmpf/GLOBAL.Pulse.vsmpf", "::Main::\n");
@@ -60,10 +77,30 @@ if (!vs_folder_probe(lines[0] == "hello" && lines[1] == "world", "external text"
 var node = source.read_buffer("opaque/blob.bin");
 if (!vs_folder_probe(csm_chart_buffer_text(node, 4) == "data" && source.sha1("opaque/blob.bin") == raw.sha1, "generic binary")) exit;
 buffer_delete(node);
-var spr = source.load_sprite("assets/future-extension.custom", 2, false, true, 0, 0);
-if (!vs_folder_probe(sprite_exists(spr), "memory sprite")) exit;
-if (!vs_folder_probe(sprite_get_width(spr) == 2 && sprite_get_height(spr) == 2 && sprite_get_number(spr) == 2, "sprite strip")) exit;
-sprite_delete(spr);
+var invalid = buffer_create(16, buffer_fixed, 1);
+buffer_fill(invalid, 0, buffer_u8, 0, 16);
+if (!vs_folder_probe(csm_vfs_image_load_sprite(invalid, 16, 1, false, false, 0, 0) == -1, "reject non-image")) exit;
+buffer_delete(invalid);
+var fixtures = ["png", "jpg", "gif"];
+for (var i = 0; i < array_length(fixtures); i++)
+{
+    var ext = fixtures[i];
+    var file = program_directory + "probe." + ext;
+    if (!file_exists(file)) continue;
+    var frames = ext == "gif" ? 1 : 2;
+    var disk = sprite_add(file, frames, false, false, 1, 1);
+    var buffer = buffer_load(file);
+    var spr = ext == "png" ? source.load_sprite("assets/future-extension.custom", frames, false, false, 1, 1)
+        : csm_vfs_image_load_sprite(buffer, buffer_get_size(buffer), frames, false, false, 1, 1);
+    buffer_delete(buffer);
+    if (!vs_folder_probe(sprite_exists(spr) && sprite_exists(disk), ext + " sprite loads")) exit;
+    if (!vs_folder_probe(sprite_get_width(spr) == sprite_get_width(disk) && sprite_get_height(spr) == sprite_get_height(disk)
+        && sprite_get_number(spr) == frames && sprite_get_xoffset(spr) == 1 && sprite_get_yoffset(spr) == 1, ext + " sprite shape and origin")) exit;
+    for (var j = 0; j < frames; j++)
+        if (!vs_folder_probe(vs_folder_sprite_pixels(spr, j) == vs_folder_sprite_pixels(disk, j), ext + " frame " + string(j) + " matches GameMaker")) exit;
+    sprite_delete(spr);
+    sprite_delete(disk);
+}
 run.phase = "playing";
 run.song = { chart_id: run.cid, jacket: song_generic };
 run.record = {};

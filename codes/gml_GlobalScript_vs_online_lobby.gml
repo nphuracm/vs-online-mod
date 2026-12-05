@@ -78,14 +78,7 @@ function vs_online_selected_chart_id(_song)
     {
         var cid = string(_song.chart_id);
         if (cid != "" && cid != "generic") {
-            if (vs_online_is_custom() && vs_stock_row(_song)) {
-                if (!variable_struct_exists(_song,"vs_stock_wire")) {
-                    var slots = vs_stock_slots(cid);
-                    _song.vs_stock_wire="stock/"+cid+"/"+(is_array(slots) ? vs_stock_wp_revision(slots) : "unsupported");
-                }
-                return _song.vs_stock_wire;
-            }
-            return cid;
+            return vs_online_is_custom() && vs_stock_row(_song) ? "stock/" + cid : cid;
         }
     }
     var folder = vs_localcharts_folder_name(struct_get_fallback(_song, "chart_path", ""));
@@ -97,86 +90,50 @@ function vs_online_song_id_from_chart(_chart)
 {
     if (_chart == undefined || _chart == "") return -1;
     if (string_starts_with(string(_chart),"stock/")) {
-        var parts = string_split(_chart,"/");
-        if (array_length(parts) != 3 || !variable_global_exists("song_list")) return -1;
+        var cid = vs_stock_wp_slug(_chart);
+        if (cid == "" || !variable_global_exists("song_list")) return -1;
         for (var k=0;k<array_length(global.song_list);k++) {
             var row = global.song_list[k];
-            if (vs_stock_row(row) && row.chart_id == parts[1]) return k;
+            if (vs_stock_row(row) && row.chart_id == cid) return k;
         }
         return -1;
     }
-    // Modern stock references are always namespaced. A bare colliding slug on
-    // the wire must only bind to an actual community song, never a numeric hint.
-    if (is_array(vs_stock_slots(_chart))) {
-        for (var j=0;j<array_length(global.song_list);j++) {
-            var customSong=global.song_list[j];
-            if (is_struct(customSong) && struct_get_fallback(customSong,"is_custom",false) && customSong.chart_id==_chart) return j;
-        }
-        return -1;
+    // A bare ID can match a custom chart even when stock uses the same slug.
+    if (!variable_global_exists("song_list")) return -1;
+    for (var i = 0; i < array_length(global.song_list); ++i)
+    {
+        var song = global.song_list[i];
+        if (is_struct(song) && (!vs_online_is_custom() || !vs_stock_row(song))
+            && vs_localcharts_chart_matches(song, _chart)) return i;
     }
-    // Case-insensitive chart_id / folder match (same rules as CSM local load).
-    var idx = vs_csm_song_index(_chart);
-    if (idx >= 0) return idx;
-    return vs_localcharts_song_id_in_list(string(_chart));
+    return -1;
 }
 
-function vs_lobby_bind_queue_song_id(_s)
+function vs_lobby_bind_queue_song_id(_entry)
 {
-    if (_s == undefined) return false;
-    var cid = vs_online_queue_chart_id(_s);
-    if (cid != "") _s.chart_id = cid;
-    var sid = variable_struct_exists(_s, "songId") ? _s.songId : -1;
+    if (!is_struct(_entry)) return false;
+    var sid = struct_get_fallback(_entry, "songId", -1);
     var song = vs_online_song_from_id(sid);
-    if (string_starts_with(cid,"stock/")) {
-        if (!vs_stock_row(song) || !string_starts_with(cid,"stock/"+song.chart_id+"/")) sid = vs_online_song_id_from_chart(cid);
-        _s.songId = sid;
-        return sid >= 0;
-    }
-    if (is_array(vs_stock_slots(cid))) {
-        if (!is_struct(song) || vs_stock_row(song) || song.chart_id!=cid) sid=vs_online_song_id_from_chart(cid);
-        _s.songId=sid;
-        return sid>=0;
-    }
-    if (song != undefined && cid!="" && string_lower(string(song.chart_id)) != string_lower(cid)) song=undefined;
-    if (song != undefined)
+    if (!vs_online_is_custom()) return song != undefined;
+    var cid = vs_online_queue_chart_id(_entry);
+    if (cid == "") return song != undefined;
+    _entry.chart_id = cid;
+    if (string_starts_with(cid, "stock/"))
     {
-        if (!variable_struct_exists(_s, "chart_id") || string(_s.chart_id) == "")
-        {
-            var sc = vs_online_selected_chart_id(song);
-            if (sc != "") _s.chart_id = sc;
-        }
-        return true;
+        if (!vs_stock_row(song) || vs_stock_wp_slug(cid) != song.chart_id)
+            sid = vs_online_song_id_from_chart(cid);
     }
-    if (cid == "") return false;
-    sid = vs_online_song_id_from_chart(cid);
-    if (sid >= 0)
-    {
-        _s.songId = sid;
-        return true;
-    }
-    if (vs_csm_has_official_chart(cid))
-    {
-        sid = vs_localcharts_song_id_in_list(cid);
-        if (sid >= 0)
-        {
-            _s.songId = sid;
-            return true;
-        }
-    }
-    return false;
+    else if (song == undefined || vs_stock_row(song) || !vs_localcharts_chart_matches(song, cid))
+        sid = vs_online_song_id_from_chart(cid);
+    _entry.songId = sid;
+    return sid >= 0;
 }
 
-// Custom queue packets append chart_id after vanilla u16/s8 fields.
-// Never stomp a valid songId when chart lookup fails (empty wire chart_id → -1).
+// A numeric ID from another client is only a hint, never a fallback for a missing song.
 function vs_lobby_queue_apply_chart_id(_obj, _cid)
 {
-    if (_obj == undefined) return;
-    if (_cid != undefined && string(_cid) != "")
-    {
-        _obj.chart_id = string(_cid);
-        var sid = vs_online_song_id_from_chart(_obj.chart_id);
-        if (sid >= 0 || is_array(vs_stock_slots(_cid)) || string_starts_with(_cid,"stock/")) _obj.songId = sid;
-    }
+    if (!is_struct(_obj)) return;
+    if (_cid != undefined && string(_cid) != "") _obj.chart_id = string(_cid);
     vs_lobby_bind_queue_song_id(_obj);
 }
 
@@ -225,6 +182,8 @@ function vs_lobby_start_queued_song(_song)
 {
     if (_song == undefined) return false;
     vs_lobby_bind_queue_song_id(_song);
+    var custom = vs_online_is_custom();
+    var diff = custom ? vs_lobby_local_play_diff() : _song.difficulty;
     var live = vs_live_wp_native_ready(_song);
     var pin = vs_live_wp_pin(_song);
     var playSong = vs_lobby_queue_display_song(_song);
@@ -233,22 +192,22 @@ function vs_lobby_start_queued_song(_song)
         vs_live_wp_state().localOK = false;
         playSong = undefined;
     }
-    var stockError = vs_online_is_custom() ? vs_stock_wp_error(_song) : "";
-    if (stockError=="" && vs_online_is_custom() && vs_stock_row(playSong) && !variable_struct_exists(playSong,"is_missing")) {
-        var slot = global.songselect_difficulty;
-        var hashes = vs_stock_slots(playSong.chart_id);
-        if (!is_real(slot) || floor(slot)!=slot || slot<0 || slot>3 || !is_array(hashes) || hashes[slot]=="" || vs_stock_digest(playSong.chart_id,slot,true)!=hashes[slot]) stockError="Unsupported stock chart";
-    }
-    if (stockError!="" || playSong == undefined || variable_struct_exists(playSong, "is_missing"))
+    var why = "";
+    if (custom) why = vs_lobby_wp_has_slot(diff) ? vs_stock_wp_error(_song, diff) : "This difficulty is not available in Worldcross Play.";
+    if (why == "" && (playSong == undefined || struct_exists(playSong, "is_missing")))
+        why = pin != "" ? "This copy no longer matches the room's server song." : "The selected chart is missing.";
+    if (why != "")
     {
-        vs_lobby_log("start_game skip missing songId=" + string(_song.songId)
-            + " chart=" + vs_online_queue_chart_id(_song));
+        vs_lobby_log("start_game skip chart=" + vs_online_queue_chart_id(_song) + " slot=" + string(diff) + " " + why);
+        if (custom) vs_lobby_dl_fail(why);
         if (instance_exists(obj_multiplayer_lobby))
+        {
             obj_multiplayer_lobby.cancelCountdown();
+            obj_multiplayer_lobby.countdown = -1;
+        }
         send_packet(ReportScorePacket, { score_: 0, flag: 1 });
         return false;
     }
-    var diff = pin != "" ? vs_live_wp_state().slot : (vs_online_is_custom() ? global.songselect_difficulty : _song.difficulty);
     var sid = _song.songId;
     if (variable_struct_exists(playSong, "song_id"))
         sid = playSong.song_id;
@@ -293,6 +252,7 @@ function vs_lobby_queue_read_chart_ext(_obj, _buf)
     {
         vs_lobby_queue_apply_chart_id(_obj, buffer_read(_buf, buffer_string));
         vs_live_wp_read_pin(_obj, _buf);
+        vs_lobby_read_queue_round(_obj, _buf);
     }
     catch (ex)
     {
@@ -305,12 +265,10 @@ function vs_lobby_queue_display_song(_entry)
     if (_entry == undefined) return undefined;
     var live = vs_live_wp_native_ready(_entry);
     if (live != undefined) return live.song;
-    vs_lobby_bind_queue_song_id(_entry);
+    var bound = vs_lobby_bind_queue_song_id(_entry);
     if (vs_online_is_custom())
     {
-        var song = undefined;
-        if (variable_struct_exists(_entry, "songId"))
-            song = vs_online_song_from_id(_entry.songId);
+        var song = bound ? vs_online_song_from_id(_entry.songId) : undefined;
         if (song == undefined)
             song = vs_online_missing_song(vs_online_queue_chart_id(_entry));
         return song;
@@ -570,12 +528,7 @@ function vs_online_queue_chart_id(_s)
     if (variable_struct_exists(_s, "chart_id") && string(_s.chart_id) != ""
         && string(_s.chart_id) != "generic")
     {
-        var cid = string(_s.chart_id);
-        if (vs_online_is_custom() && !string_starts_with(cid,"stock/") && variable_struct_exists(_s,"songId")) {
-            var localSong = vs_online_song_from_id(_s.songId);
-            if (vs_stock_row(localSong) && localSong.chart_id==cid) return vs_online_selected_chart_id(localSong);
-        }
-        return cid;
+        return string(_s.chart_id);
     }
     if (variable_struct_exists(_s, "songId")) return vs_online_chart_id_of_song(_s.songId);
     return "";
@@ -602,7 +555,6 @@ function vs_lobby_resolve_queued_songs()
     }
     vs_lobby_resolve_song_ref(o_st_handle.previousSong);
     vs_lobby_resolve_song_ref(o_st_handle.shadowSong);
-    vs_lobby_fix_queue_diff();
 }
 
 function vs_lobby_resolve_song_ref(_s)
@@ -657,13 +609,8 @@ function vs_lobby_unlock_pad_id(_id)
 function vs_online_song_has_diff(_song, _d)
 {
     if (_song == undefined) return false;
-    if (!is_real(_d) || _d < 0 || _d > 3) return false;
-    // Do not use chart-file probes for official songs — WP used to clamp to
-    // the first existing .vsc and freeze every song on OPENING.
-    if (vs_online_is_custom() && vs_stock_row(_song)) {
-        var slots=vs_stock_slots(_song.chart_id);
-        return is_array(slots) && slots[_d]!="";
-    }
+    if (!vs_lobby_wp_has_slot(_d)) return false;
+    if (vs_online_is_custom() && vs_stock_row(_song)) return vs_stock_wp_has_slot(_song, _d);
     if (_d == 3)
     {
         if (variable_struct_exists(_song, "is_custom") && _song.is_custom)
@@ -736,67 +683,31 @@ function vs_lobby_song_has_diff(_song, _d)
     return vs_online_song_has_diff(_song, _d);
 }
 
-function vs_lobby_clamp_diff(_song, _d)
-{
-    var d = vs_lobby_diff_num(_d);
-    if (vs_lobby_song_has_diff(_song, d)) return d;
-    var i = 0;
-    repeat (4)
-    {
-        if (vs_lobby_song_has_diff(_song, i)) return i;
-        i++;
-    }
-    return d;
-}
-
-function vs_lobby_fix_queue_diff()
-{
-    if (!vs_online_is_custom()) return;
-    if (!instance_exists(o_st_handle)) return;
-    if (!is_array(o_st_handle.songQueue) || array_length(o_st_handle.songQueue) <= 0) return;
-    var s = o_st_handle.songQueue[0];
-    if (s == undefined || vs_stock_wp_error(s)!="") return;
-    if (vs_live_wp_pin(s) != "") return;
-    var song = undefined;
-    if (variable_struct_exists(s, "songId")) song = vs_online_song_from_id(s.songId);
-    if (song == undefined) return;
-    vs_lobby_unlock_pad_id(struct_get_fallback(song, "song_id", s.songId));
-    if (!vs_lobby_song_has_diff(song, 3)) song.has_encore = false;
-    else if (!vs_csm_json_has_encore(struct_get_fallback(song, "has_encore", false)))
-        song.has_encore = "1.0";
-    var d = 0;
-    if (variable_struct_exists(s, "difficulty")) d = vs_lobby_diff_num(s.difficulty);
-    else if (variable_global_exists("songselect_difficulty"))
-        d = vs_lobby_diff_num(global.songselect_difficulty);
-    if (!vs_lobby_song_has_diff(song, d)) d = vs_lobby_clamp_diff(song, d);
-    s.difficulty = d;
-    global.songselect_difficulty = d;
-}
-
 function vs_lobby_queue_confirm_song()
 {
     vs_lobby_resolve_queued_songs();
-    vs_lobby_unlock_pad();
-    if (!instance_exists(o_st_handle)) return undefined;
-    if (!is_array(o_st_handle.songQueue) || array_length(o_st_handle.songQueue) <= 0) return undefined;
-    var s = o_st_handle.songQueue[0];
-    if (s == undefined) return undefined;
-    if (vs_stock_wp_error(s)!="") return undefined;
-    if (vs_live_wp_pin(s) != "") return vs_live_wp_choice(s);
-    var song = vs_lobby_queue_display_song(s);
-    if (song == undefined) return undefined;
-    vs_lobby_unlock_pad_id(struct_get_fallback(song, "song_id", s.songId));
-    if (!vs_lobby_song_has_diff(song, 3)) song.has_encore = false;
-    else if (!vs_csm_json_has_encore(struct_get_fallback(song, "has_encore", false)))
-        song.has_encore = "1.0";
-    var d = 0;
-    if (variable_struct_exists(s, "difficulty")) d = vs_lobby_diff_num(s.difficulty);
-    else if (variable_global_exists("songselect_difficulty"))
-        d = vs_lobby_diff_num(global.songselect_difficulty);
-    if (!vs_lobby_song_has_diff(song, d)) d = vs_lobby_clamp_diff(song, d);
-    s.difficulty = d;
-    global.songselect_difficulty = d;
-    return { song: song, difficulty: d };
+    var entry = vs_live_wp_head();
+    if (entry == undefined) return undefined;
+    if (vs_live_wp_pin(entry) != "") return vs_live_wp_choice(entry);
+    if (vs_stock_wp_error(entry, vs_lobby_local_play_diff()) != "") return undefined;
+    var song = vs_lobby_queue_display_song(entry);
+    if (song == undefined || struct_exists(song, "is_missing")) return undefined;
+    vs_lobby_unlock_pad_id(struct_get_fallback(song, "song_id", entry.songId));
+    var slot = vs_lobby_local_play_diff();
+    var slots = [];
+    for (var d = 0; vs_lobby_wp_has_slot(d); ++d)
+    {
+        // Keep the existing split for custom BACKSTAGE entries.
+        if (!vs_stock_row(song) && struct_exists(song, "enc_data") && (slot == 3) != (d == 3)) continue;
+        if (!vs_lobby_song_has_diff(song, d)) continue;
+        array_push(slots, d);
+    }
+    if (array_length(slots) == 0) return undefined;
+    var row = struct_copy(song);
+    row.allowed_difficulties = slots;
+    row.vs_wp_difficulty_menu = true;
+    row.has_encore = array_contains(slots, 3) ? "1.0" : false;
+    return { song: row, difficulty: array_contains(slots, slot) ? slot : slots[0] };
 }
 
 // --- steam_* shims (used via codepatches so the WP UI reads server state) ---
@@ -939,6 +850,7 @@ function vs_lobby_suggest_push(_s, _from)
         vs_lobby_log("suggest clear from=" + string(_from));
         return;
     }
+    if (!vs_lobby_wp_has_slot(struct_get_fallback(_s, "difficulty", -1))) return;
     var sid = variable_struct_exists(_s, "songId") ? _s.songId : -1;
     var cid = vs_online_queue_chart_id(_s);
     if (cid == "" && sid >= 0)
@@ -951,7 +863,11 @@ function vs_lobby_suggest_push(_s, _from)
     }
     if (cid != "") vs_chartmeta_want(cid);
     if (sid < 0) sid = vs_online_song_id_from_chart(cid);
-    if (string_starts_with(cid,"stock/") && vs_stock_wp_error(_s)!="") {vs_lobby_log("ineligible stock suggestion "+cid); return;}
+    if (string_starts_with(cid, "stock/") && vs_stock_wp_error(_s, vs_stock_wp_default_slot(_s)) != "")
+    {
+        vs_lobby_log("missing stock suggestion " + cid);
+        return;
+    }
     if (!instance_exists(o_st_handle)) return;
     o_st_handle.suggestQueue =
     [{
@@ -970,7 +886,8 @@ function vs_lobby_suggest_accept()
     var q = vs_lobby_suggest_q();
     if (array_length(q) <= 0) return;
     var item = q[0];
-    if (vs_stock_wp_error(item)!="") return;
+    item.difficulty = vs_stock_wp_default_slot(item);
+    if (vs_stock_wp_error(item) != "") return;
     play_se(sfx_songsel_beginsong);
     vs_lobby_log("suggest accept chart=" + vs_online_queue_chart_id(item)
         + " songId=" + string(item.songId));
@@ -1196,17 +1113,13 @@ function vs_member_set_flag(_m, _v)
 
 function vs_lobby_local_play_diff()
 {
-    vs_lobby_fix_queue_diff();
-    if (!instance_exists(o_st_handle)) return -1;
-    if (!is_array(o_st_handle.songQueue) || array_length(o_st_handle.songQueue) <= 0) return -1;
-    var s = o_st_handle.songQueue[0];
-    if (s == undefined) return -1;
-    if (variable_struct_exists(s, "difficulty")) return s.difficulty;
-    if (variable_global_exists("songselect_difficulty") && global.songselect_difficulty != undefined)
-    {
-        return global.songselect_difficulty;
-    }
-    return -1;
+    var entry = vs_live_wp_head();
+    if (entry == undefined) return -1;
+    var pin = vs_live_wp_pin(entry);
+    var live = vs_live_wp_state();
+    if (pin != "" && pin == live.pin) return live.slot;
+    var ready = vs_lobby_ready_state();
+    return ready.key == vs_lobby_round_key(entry) ? ready.slot : entry.difficulty;
 }
 
 function vs_lobby_local_autoplay()
@@ -1312,7 +1225,7 @@ function vs_lobby_local_missing()
 {
     if (!vs_lobby_has_queued_song()) return false;
     var s = o_st_handle.songQueue[0];
-    if (vs_stock_wp_error(s)!="") return true;
+    if (vs_stock_wp_error(s, vs_lobby_local_play_diff()) != "") return true;
     if (vs_lobby_bind_queue_song_id(s)) return false;
     return true;
 }
@@ -1355,42 +1268,59 @@ function vs_lobby_member_needs_chart(_m)
     {
         return vs_lobby_local_need_dl();
     }
-    var ack = vs_lobby_chart_ack_key();
+    var ack = vs_live_wp_ack();
     if (ack != "" && struct_get_fallback(_m, "stock_ack", "") != ack) return true;
     return variable_struct_exists(_m, "need_dl") && _m.need_dl;
 }
 
-function vs_lobby_need_dl_label()
+function vs_lobby_local_chart_issue()
 {
-    if (vs_lobby_has_queued_song()) {
-        var why = vs_stock_wp_error(o_st_handle.songQueue[0]);
-        if (why!="") return why;
-        if (string_starts_with(vs_lobby_queued_chart_id(),"stock/")) {
-            for (var j=0;j<array_length(o_st_handle.lobbyMembers);j++) {
-                var member=o_st_handle.lobbyMembers[j];
-                if (!vs_lobby_member_needs_chart(member)) continue;
-                var need=struct_get_fallback(member,"need_dl",0);
-                if (need==2) return "Player lacks this stock chart";
-                if (need==3) return "Stock chart versions differ";
-            }
-            return "Waiting for stock chart confirmation";
-        }
-    }
-    if (vs_lobby_local_need_dl()) return "You still need this chart";
-    if (!instance_exists(o_st_handle) || !is_array(o_st_handle.lobbyMembers)) return "Someone still needs this chart";
-    var i = 0;
-    repeat (array_length(o_st_handle.lobbyMembers))
+    var entry = vs_live_wp_head();
+    if (entry == undefined) return "No next track selected.";
+    var why = vs_stock_wp_error(entry, vs_lobby_local_play_diff());
+    if (why != "") return why;
+    if (vs_live_wp_pin(entry) != "")
     {
-        var m = o_st_handle.lobbyMembers[i];
-        if (vs_lobby_member_needs_chart(m))
-        {
-            var nm = (m != undefined && variable_struct_exists(m, "name")) ? string(m.name) : "";
-            if (nm == "") nm = "player";
-            return "Waiting for " + nm;
-        }
-        i++;
+        var live = vs_live_wp_state();
+        if (live.checking) return "Checking the server song...";
+        if (live.error != "") return live.error;
+        var run = vs_live_session();
+        if (run != undefined && run.origin == "wp" && run.phase == "staging") return "Preparing Download Play...";
+        if (vs_lobby_local_missing()) return "You do not have the room's song installed.";
+        return "Your installed files do not match the server song.";
     }
-    return "Someone still needs this chart";
+    return vs_lobby_local_missing() ? "You do not have this chart installed." : "Your installed chart needs an update.";
+}
+
+function vs_lobby_start_reason()
+{
+    if (!vs_ws_is_open()) return "Connecting to the room...";
+    if (!vs_lobby_has_queued_song()) return "No next track selected.";
+    if (vs_live_wp_state().lookup != undefined) return "Checking the next track...";
+    if (vs_lobby_local_need_dl()) return vs_lobby_local_chart_issue();
+    var members = o_st_handle.lobbyMembers;
+    for (var i = 0; i < array_length(members); ++i)
+    {
+        var m = members[i];
+        if (!is_struct(m) || m.npc || !vs_lobby_member_connected(m)) continue;
+        var me = m.id == vs_online_player_id();
+        var name = m.name == "" ? "Player" : m.name;
+        if (!me && vs_lobby_member_needs_chart(m))
+        {
+            switch (struct_get_fallback(m, "need_dl", 0))
+            {
+                case 1: return name + " needs the chart.";
+                case 2: return name + " is missing the stock chart.";
+                case 3: return name + " has an incompatible stock chart.";
+                case 4: return name + " is checking the server song.";
+                case 5: return name + " has a different song revision.";
+                case 6: return name + " cannot verify the server song.";
+            }
+            return "Waiting for " + name + " to confirm the chart revision.";
+        }
+        if (!vs_lobby_member_ready(m)) return me ? "Confirm your difficulty in Options." : "Waiting for " + name + " to ready up.";
+    }
+    return vs_lobby_everyone_ready() ? "" : "Waiting for players to connect.";
 }
 
 function vs_lobby_everyone_ready()
@@ -1406,7 +1336,7 @@ function vs_lobby_everyone_ready()
         if (variable_struct_exists(m, "npc") && m.npc) continue;
         if (!vs_lobby_member_connected(m)) continue;
         n++;
-        if (!m.ready) return false;
+        if (!vs_lobby_member_ready(m)) return false;
     }
     return n > 0;
 }
@@ -1580,8 +1510,10 @@ function vs_lobby_wait_draw()
 function vs_lobby_anyone_need_dl()
 {
     if (!vs_online_is_custom()) return false;
-    if (vs_live_wp_state().lookup != undefined || vs_lobby_local_need_dl()) return true;
-    if (!instance_exists(o_st_handle) || !is_array(o_st_handle.lobbyMembers)) return false;
+    if (vs_live_wp_state().lookup != undefined) return true;
+    if (!vs_lobby_has_queued_song()) return false;
+    if (vs_lobby_local_need_dl()) return true;
+    if (!is_array(o_st_handle.lobbyMembers)) return false;
     var i = 0;
     repeat (array_length(o_st_handle.lobbyMembers))
     {
@@ -2349,7 +2281,7 @@ function vs_lobby_build_member(_mv)
     {
         id: variable_struct_exists(_mv, "playerId") ? string(_mv.playerId) : "",
         name: variable_struct_exists(_mv, "name") ? _mv.name : "",
-        ready: variable_struct_exists(_mv, "ready") ? _mv.ready : 0,
+        ready: 0,
         avatar: av,
         reportedScore: true,
         host: variable_struct_exists(_mv, "host") ? _mv.host : false,
@@ -2446,7 +2378,6 @@ function vs_lobby_touch_member(_mv)
         return;
     }
     if (variable_struct_exists(_mv, "name") && string(_mv.name) != "") ex.name = _mv.name;
-    if (variable_struct_exists(_mv, "ready")) ex.ready = _mv.ready;
     if (variable_struct_exists(_mv, "host")) ex.host = _mv.host;
     if (variable_struct_exists(_mv, "rate")) ex.rate = _mv.rate;
     if (variable_struct_exists(_mv, "class")) ex.class = _mv.class;
@@ -2698,6 +2629,7 @@ function vs_lobby_host_sync(_why, _from)
     vs_lobby_log("host sync " + string(_why) + " queue/info/score");
     send_packet(SendQueuePacket);
     send_packet(SendPlayerInfoPacket);
+    vs_lobby_restate_ready();
     if (o_st_handle.currentMember != undefined)
     {
         send_packet(UpdateScorePacket,
@@ -3218,6 +3150,7 @@ function vs_lobby_reset()
     vs_lobby_ops_end();
     vs_lobby_dl_cancel();
     vs_live_wp_reset();
+    vs_lobby_ready_reset();
     vs_lobby_send_q_clear();
     vs_lobby_fetch_clear();
     vs_lobby_spi_unmark("");

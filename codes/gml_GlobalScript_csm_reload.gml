@@ -131,19 +131,21 @@ function csm_reload_library()
     return true;
 }
 
+// The previous pack and song indexes may now point to removed rows.
+function csm_reload_reset_selection()
+{
+    global.last_freeplay_pack = 0;
+    global.last_freeplay_index = 0;
+    global.last_freeplay_song = 0;
+    global.last_freeplay_song_diff = 0;
+    global.force_song_select = -1;
+    if (variable_global_exists("last_boundaryshatter_song")) global.last_boundaryshatter_song = 0;
+}
+
 function csm_reload_menu_action(_reload = undefined)
 {
     var ok = _reload == undefined ? csm_reload_library() : _reload();
-    if (ok)
-    {
-        // The previous pack and song indexes may now point to removed rows.
-        global.last_freeplay_pack = 0;
-        global.last_freeplay_index = 0;
-        global.last_freeplay_song = 0;
-        global.last_freeplay_song_diff = 0;
-        global.force_song_select = -1;
-        if (variable_global_exists("last_boundaryshatter_song")) global.last_boundaryshatter_song = 0;
-    }
+    if (ok) csm_reload_reset_selection();
     if (ok) play_se(select);
     return 0;
 }

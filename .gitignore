@@ -2,3 +2,4 @@
 
 # Local agent instructions (workspace-only; never commit)
 .cursor/rules/local/
+dist/

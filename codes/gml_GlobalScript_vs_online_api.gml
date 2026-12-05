@@ -943,7 +943,7 @@ function vs_http_finish(_job, _ok, _text, _status)
             if (data == undefined || (!is_struct(data) && !is_array(data)))
             {
                 show_debug_message("VS Online: JSON parse fail http=" + string(_status)
-                    + (vs_http_live_job(_job) ? " (Play Once payload)" : " text=" + string_copy(string(_text), 1, 120)));
+                    + (vs_http_live_job(_job) ? " (Download Play payload)" : " text=" + string_copy(string(_text), 1, 120)));
                 data = undefined;
             }
         }

@@ -85,6 +85,7 @@ function vs_lobby_dl_close()
     st.open = false;
     st.ask = false;
     st.wait = false;
+    st.startAfterWait = false;
     st.looking = false;
     st.checking = false;
     st.err = "";
@@ -141,34 +142,21 @@ function vs_lobby_dl_on_queue()
 
 function vs_lobby_dl_unready()
 {
-    if (!instance_exists(obj_multiplayer_lobby)) return;
-    with (obj_multiplayer_lobby)
-    {
-        if (!isReady) return;
-        isReady = false;
-        send_packet(SendReadyPacket, false);
-        if (variable_instance_exists(self, "countdownTimer") && countdownTimer != undefined)
-        {
-            cancelCountdown();
-        }
-    }
+    if (!vs_lobby_member_ready(vs_lobby_find_member(vs_online_player_id()))) return;
+    send_packet(SendReadyPacket, false);
 }
 
-// Restore Ready after a finished Update/download. Check-for-update unreadies
-// the room; without this, Start stays dead until everyone toggles Ready again.
+// Send chart availability first, then the Ready vote for this track and slot.
 function vs_lobby_dl_reready()
 {
-    if (!vs_online_is_custom()) return;
-    if (vs_lobby_local_need_dl()) return;
-    if (!instance_exists(obj_multiplayer_lobby)) return;
-    with (obj_multiplayer_lobby)
-    {
-        if (isReady) return;
-        isReady = true;
-        send_packet(SendPlayerInfoPacket);
-        send_packet(SendReadyPacket, true);
-        vs_lobby_log("dl reready after chart ok");
-    }
+    if (!vs_online_is_custom() || !vs_lobby_has_queued_song() || vs_lobby_local_need_dl()) return false;
+    var slot = vs_lobby_local_play_diff();
+    if (!vs_lobby_ready_slot_allowed(vs_live_wp_head(), slot)) return false;
+    var me = vs_lobby_find_member(vs_online_player_id());
+    if (vs_lobby_member_ready(me) && struct_get_fallback(me, "vs_ready_slot", -1) == slot) return false;
+    send_packet(SendPlayerInfoPacket);
+    send_packet(SendReadyPacket, true);
+    return true;
 }
 
 function vs_lobby_dl_check_retry()
@@ -353,44 +341,51 @@ function vs_lobby_dl_block_options()
     return vs_lobby_dl_prompt();
 }
 
-function vs_lobby_block_start()
+function vs_lobby_start_countdown()
 {
-    if (!vs_online_is_custom()) return false;
-    if (vs_live_wp_state().lookup != undefined || vs_lobby_dl_prompt()) return true;
-    if (!vs_lobby_anyone_need_dl()) return false;
-    vs_lobby_dl_show_wait();
-    vs_lobby_log("start blocked need_dl");
-    return true;
+    if (!vs_lobby_is_owner() || !instance_exists(obj_multiplayer_lobby)
+        || obj_multiplayer_lobby.countdown > -1 || !vs_lobby_has_queued_song()) return;
+    var why = vs_lobby_start_reason();
+    if (why != "")
+    {
+        vs_lobby_dl_show_wait(true);
+        vs_lobby_log("start blocked: " + why);
+        return;
+    }
+    vs_lobby_log("start countdown");
+    send_packet(StartCountdownPacket, 3);
 }
 
-function vs_lobby_dl_show_wait()
+function vs_lobby_allow_countdown_finish()
+{
+    if (!vs_lobby_is_owner()) return false;
+    var why = vs_lobby_start_reason();
+    if (why == "") return true;
+    send_packet(StartCountdownPacket, -1);
+    vs_lobby_dl_show_wait(true);
+    vs_lobby_log("countdown stopped: " + why);
+    return false;
+}
+
+function vs_lobby_dl_show_wait(_start_after_wait = false)
 {
     var st = vs_lobby_dl_st();
     if (st.open && !st.ask && !st.wait) return;
     st.open = true;
     st.ask = false;
     st.wait = true;
+    st.startAfterWait = _start_after_wait;
     st.err = "";
-}
-
-function vs_lobby_dl_resume_start()
-{
-    if (!vs_lobby_is_owner()) return;
-    if (!instance_exists(obj_multiplayer_lobby)) return;
-    if (vs_lobby_anyone_need_dl()) return;
-    if (!vs_lobby_everyone_ready()) return;
-    vs_lobby_log("start resume after wait");
-    send_packet(StartCountdownPacket, 3);
 }
 
 function vs_lobby_dl_wait_tick()
 {
     var st = vs_lobby_dl_st();
     if (!st.wait) return false;
-    if (vs_lobby_anyone_need_dl()) return false;
+    var resume = struct_get_fallback(st, "startAfterWait", false);
+    if (resume ? vs_lobby_start_reason() != "" : vs_lobby_local_need_dl()) return false;
     vs_lobby_dl_close();
-    vs_lobby_log("wait overlay clear");
-    vs_lobby_dl_resume_start();
+    if (resume) vs_lobby_start_countdown();
     return true;
 }
 
@@ -636,7 +631,7 @@ function vs_lobby_dl_draw_ask()
     draw_set_color(c_white);
     draw_text(px + pw / 2, py + 28, vs_dlbr_clip_text(name, pw - 12));
     draw_set_color(c_yellow);
-    draw_text(px + pw / 2, py + 52, vs_dlbr_clip_text(vs_live_wp_can_fetch() ? "P: Play Once / ENTER: Install / ESC" : "CONFIRM / ESCAPE", pw - 12));
+    draw_text(px + pw / 2, py + 52, vs_dlbr_clip_text(vs_live_wp_can_fetch() ? "P: Download Play / ENTER: Install / ESC" : "CONFIRM / ESCAPE", pw - 12));
     draw_set_halign(fa_left);
     draw_set_color(c_white);
 }
@@ -663,9 +658,11 @@ function vs_lobby_dl_draw_wait()
     draw_text(px + pw / 2, py + 8, vs_dlbr_clip_text("Can't start yet", pw - 12));
     draw_set_font(global.default_font);
     draw_set_color(c_white);
-    draw_text(px + pw / 2, py + 28, vs_dlbr_clip_text(vs_lobby_need_dl_label(), pw - 12));
+    var why = struct_get_fallback(vs_lobby_dl_st(), "startAfterWait", false)
+        ? vs_lobby_start_reason() : vs_lobby_local_chart_issue();
+    draw_text_ext(px + pw / 2, py + 27, why, -1, pw - 12);
     draw_set_color(c_yellow);
-    draw_text(px + pw / 2, py + 52, vs_dlbr_clip_text("ESCAPE", pw - 12));
+    draw_text(px + pw / 2, py + 63, "ESCAPE");
     draw_set_halign(fa_left);
     draw_set_color(c_white);
 }
@@ -744,9 +741,9 @@ function vs_lobby_dl_menu_apply(_acts)
         && (vs_lobby_local_need_dl() || (vs_lobby_dl_open() && !vs_lobby_dl_st().wait));
     var showLive = vs_online_is_custom() && want && vs_live_wp_can_fetch()
         && vs_live_wp_native_ready(vs_live_wp_head()) == undefined;
-    var liveIndex = vs_lobby_dl_menu_find(_acts, "playonce");
+    var liveIndex = vs_lobby_dl_menu_find(_acts, "dlplay");
     if (showLive && liveIndex < 0)
-        array_push(_acts, { txt: "Play Once", callback: "playonce" });
+        array_push(_acts, { txt: "Download Play", callback: "dlplay" });
     else if (!showLive && liveIndex >= 0)
     {
         array_delete(_acts, liveIndex, 1);

@@ -31,7 +31,7 @@ if (!vs_gimmick_probe_assert(array_length(ctrl.tweens) == 1 && fx.modlist[0].mi 
 instance_destroy(fx);
 ctrl.tweens = [];
 
-// Play Once calls the same parser on lines from its verified RAM buffer.
+// Download Play calls the same parser on lines from its verified RAM buffer.
 var lines = ["!proxies:1", "0,1,linear,0,1,uialpha,-1", "1,1,linear,0,1,prx,0"];
 if (!vs_gimmick_probe_assert(vs_live_mods_valid(lines), "valid RAM modifiers")) exit;
 if (!vs_gimmick_probe_assert(!vs_live_mods_valid(["1,1,linear,0,1,prx,0"]), "proxy out of range")) exit;

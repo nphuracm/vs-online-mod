@@ -59,9 +59,42 @@ function csm_chart_mod_lines(_source, _diff)
     return text == undefined ? undefined : csm_chart_text_lines(text);
 }
 
+// A stock engine ignores the query argument and returns an ordinary duration.
+// Never send a buffer ID to an engine that did not confirm VFS support.
+function csm_audio_vfs_version() { return 1129532673; } // 0x43534D01
+
+function csm_custom_audio_ready()
+{
+    var version = csm_audio_vfs_version();
+    return precise_audio_get_length(version) == -version;
+}
+
+function csm_audio_release_version() { return 1129532674; } // 0x43534D02
+
+// Free the Custom engine's decoded chart PCM. The next load frees it too;
+// this releases it when gameplay ends and the menu keeps GameMaker audio.
+function csm_audio_release()
+{
+    if (!csm_custom_audio_ready()) return false;
+    precise_audio_load_sound(0, csm_audio_release_version());
+    return true;
+}
+
 function csm_chart_bind_source(_id, _source)
 {
-    global.csm_active_chart = _source == undefined ? undefined : { chart_id: _id, source: _source };
+    global.csm_active_chart = undefined;
+    if (_source == undefined) return;
+    var useGM = variable_global_exists("op_use_gamemaker_audio") && global.op_use_gamemaker_audio;
+    // Stock Custom audio cannot load CSM streams. Do not change the setting.
+    if (!useGM && _source.kind == "disk") useGM = !csm_custom_audio_ready();
+    global.csm_active_chart = { chart_id: _id, source: _source, use_gamemaker: useGM };
+}
+
+function csm_use_gamemaker_audio()
+{
+    if (variable_global_exists("csm_active_chart") && global.csm_active_chart != undefined)
+        return global.csm_active_chart.use_gamemaker;
+    return global.op_use_gamemaker_audio;
 }
 
 function csm_chart_active(_id)
@@ -269,8 +302,9 @@ function CsmMemoryChartSource(_sprite_loader = undefined) constructor
     static load_sprite = function(_name, _frames, _removeback, _smooth, _x, _y)
     {
         var node = entry(_name);
-        if (node == undefined || node.size == 0 || sprite_loader == undefined) return -1;
-        return sprite_loader(node.buf, node.size, _frames, _removeback, _smooth, _x, _y);
+        if (node == undefined || node.size == 0) return -1;
+        var loader = sprite_loader == undefined ? csm_vfs_image_load_sprite : sprite_loader;
+        return loader(node.buf, node.size, _frames, _removeback, _smooth, _x, _y);
     };
 
     static close = function()

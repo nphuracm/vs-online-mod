@@ -376,6 +376,7 @@ function vs_localcharts_refresh()
     vs_media_stop_preview();
     vs_songstore_clear_save_songs();
     if (!csm_reload_library()) return false;
+    csm_reload_reset_selection();
     vs_lobby_unlock_pad();
     return true;
 }

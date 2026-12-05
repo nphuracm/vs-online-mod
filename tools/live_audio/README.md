@@ -1,18 +1,20 @@
-# Play Once
+# Download Play
 
-Play Once supplies the whole server song folder to the CSM memory source. It retains every file and its relative path. It does not add the song to the local library.
+Download Play supplies the whole server song folder to the CSM memory source. It retains every file and its relative path. It does not add the song to the local library.
 
-Both audio engines work on vivid/stasis 6.2.2.2 [F3D3B703]. The client decodes the original Ogg in both cases. The Custom engine uses its own playback worker and clock. GameMaker plays a sound in a PCM buffer and supplies the playback position. If the Custom device is unavailable, the run uses GameMaker without changing the audio setting.
+Download Play requires the Custom audio setting and a Reaver build with audio VFS support. In the Downloader, the button reads **DLPlay**. If the player selects GameMaker audio, Download Play cannot start. Installed charts can still use GameMaker audio.
 
-Update the DLL and the game scripts together. The older Custom Songs DLL supports loose Ogg files only.
+Reaver reads Ogg from the VFS. The bundled Windows decoder reads PNG, JPEG, GIF, and BMP through Windows Imaging Component. It reads the first GIF frame. GameMaker turns the decoded pixels into sprites and splits strips into sub-images. If the decoder is missing or incompatible, Download Play cannot start. Download Play does not write media files to disk.
 
-The client stages one song at a time. It reuses the stock Next Track and Results screens. An in-game restart keeps the mount. Results retain the jacket, metadata, and scoring hash. The client releases the other files when gameplay ends.
+The client stages one song at a time. It reuses the stock Next Track and Results screens. An in-game restart keeps the mount. Results retain the jacket, metadata, and scoring hash. When gameplay ends, the client closes the mount and calls `csm_audio_release()` to free Reaver's decoded PCM.
 
-Worldcross Play pins the song-folder revision. Each player selects a difficulty. Play Once loads that difficulty into memory. If a player changes difficulty, they must wait for the new chart before they can ready up. Players with the matching folder play their own selection from disk. Stock and local-only charts use their usual paths.
+In Worldcross Play, the host can select **DLPlay** in the existing Downloader to set a published song as the next track. The room pins the song-folder revision. Each player selects a difficulty. If a player has the matching folder, the game loads that difficulty from disk. Otherwise, Download Play loads that difficulty into memory.
+
+All players must use an updated VS Online client. Ready applies only to the current track and the difficulty that the player selects. The host can start after all connected players are ready. Worldcross loads stock difficulties from each player's game installation. Worldcross offers Opening, Middle, Finale, and Encore or Backstage. PRELUDE stays outside Worldcross. The stock catalog controls leaderboard eligibility, not room play.
 
 VSOL verifies the new files before it changes the installed song. It records the installed hashes in `.vs_download.json`. If an update displaces altered or extra files, VSOL keeps them as `.vsolbak` files under `Custom Songs/.vsolbak/<chart>/<update>/` and shows a notice. For an older installation without stored hashes, VSOL keeps every displaced file. It leaves untracked song folders unchanged.
 
-Play Once supports standard custom charts and BACKSTAGE audio. A gimmick mod can read any file in the mount through the CSM Chart Resources API. The file extension does not control access.
+Download Play supports standard custom charts and BACKSTAGE audio. A gimmick mod can read any file in the mount through the CSM Chart Resources API. The file extension does not control access.
 
 ## Server
 
@@ -26,23 +28,26 @@ The response includes `canInstall`, which controls the offer after solo results.
 
 The bundled CSM exposes `global.csm_chart_resources.active(chart_id)` during gameplay. Use the source to list files or read text and bytes by relative path. Each reader owns the buffers or sprites that it creates. Keep file-format parsing in the reader mod.
 
-The in-game data source supplies the same interface for installed charts and Play Once. It does not translate direct calls to GameMaker or operating system file functions.
+The in-game data source supplies the same interface for installed charts and Download Play. It does not translate direct calls to GameMaker or operating system file functions.
 
-## Build the DLL
+## Test Download Play
 
-Use Clang and LLD with their Windows x64 target. Start with the CSM-patched 6.2.2.2 DLL with SHA-256 `e3bdac20…`. Do not use the stock DLL or a DLL from a different build.
+Apply VS Online to a disposable copy of vivid/stasis 6.2.2.2. Put an Ogg Vorbis file of at least five seconds beside `data.win`. Name the file `probe.ogg`.
 
-```sh
-python3 tools/live_audio/build.py /path/to/csm/vividstasis_optimization.dll /tmp/vividstasis_optimization.dll
-```
+To test the audio requirement, replace the pre-init Create event with `probe_audio_gate.gml`. Read the `VS_DLPLAY_GATE` lines in the game log.
 
-The build adds audio and image exports to the same DLL. For Custom audio, the bridge passes the compressed buffer to the existing decoder and playback worker. For GameMaker audio, the bridge decodes into a fixed stereo PCM buffer. The client frees the sound before it deletes the PCM buffer. Windows Imaging Component decodes the mounted images directly from memory.
+For Custom, use the drop-in Reaver DLL. Replace the pre-init Create event with `probe_custom_sync.gml`. Read the `VS_SYNC_PROBE` lines. The probe compares the playback clock with elapsed time after idle, seek, pause, and restart.
 
-## Test the DLL
+For the folder probe, put a 4×2 PNG beside `data.win`. Name the file `probe.png`. You can also add `probe.jpg` and `probe.gif` to compare those formats with GameMaker. Replace the pre-init Create event with `probe_folder.gml`. Read the `VS_FOLDER_PROBE` lines in the game log.
 
-Use an isolated copy of vivid/stasis 6.2.2.2. Place an Ogg Vorbis fixture at `probe.ogg` beside `data.win`. For Custom audio, replace the pre-init Create event with `probe.gml`. Read the `VS_LIVE_PROBE` results in the game log.
+## Test Worldcross Play
 
-For GameMaker audio, import the `vs_live` script. Replace the pre-init Create event with `probe_gm.gml`. Read the `VS_GM_PROBE` results in the game log.
+Use two updated clients in a test room.
+
+1. From the host's Downloader, select a server song that neither client has installed. Use **DLPlay** to set it as the next track. On the guest, select a different difficulty. Make sure that both clients start on their respective difficulties. Make sure that neither client adds the song to its library.
+2. Install the same server revision on both clients. Select it through **Choose Song**. Make sure that both clients can start without Download Play.
+3. Select the same song twice. Make sure that the guest must ready up again after the second selection. Change the host's difficulty in **Options** before the countdown ends. Make sure that the countdown stops.
+4. Select a stock song that includes PRELUDE. Make sure that neither client's Worldcross options list PRELUDE. Select two different regular difficulties. Make sure that both clients start on their selected difficulties.
 
 ## Test song updates
 

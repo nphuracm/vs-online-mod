@@ -121,14 +121,28 @@
     {
         "Entry": "gml_Object_obj_multiplayer_lobby_Create_0",
         "Find": "case \"hostlobby\":",
-        "Value": "case \"kick\": if (vs_online_is_custom()) vs_lobby_ops_begin(\"kick\"); break;\n        case \"downloadchart\": if (vs_online_is_custom()) vs_lobby_dl_go(); break;\n        case \"playonce\": if (vs_online_is_custom()) vs_live_wp_choose(); break;\n        case \"opendownloader\": if (vs_online_is_custom()) vs_dlbr_open_from_lobby(); break;\n        case \"hostlobby\":",
+        "Value": "case \"kick\": if (vs_online_is_custom()) vs_lobby_ops_begin(\"kick\"); break;\n        case \"downloadchart\": if (vs_online_is_custom()) vs_lobby_dl_go(); break;\n        case \"dlplay\": if (vs_online_is_custom()) vs_live_wp_choose(); break;\n        case \"opendownloader\": if (vs_online_is_custom()) vs_dlbr_open_from_lobby(); break;\n        case \"hostlobby\":",
         "Type": 0
     },
     {
         "Entry": "gml_Object_obj_multiplayer_lobby_Create_0",
         "Find": "case \"startgame\":",
-        "Value": "case \"startgame\": if (vs_lobby_block_start()) break;",
+        "Value": "case \"startgame\": if (vs_online_is_custom()) { vs_lobby_start_countdown(); break; }",
         "Type": 0
+    },
+    {
+        "Entry": "gml_Object_obj_multiplayer_lobby_Create_0",
+        "Find": "send_packet(StartGamePacket);",
+        "Value": "if (!vs_online_is_custom() || vs_lobby_allow_countdown_finish()) send_packet(StartGamePacket);",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_obj_multiplayer_lobby_Create_0",
+        "Find": "isReady = o_st_handle.currentMember.ready;",
+        "Value": "isReady = vs_online_is_custom() ? (vs_lobby_has_queued_song() && vs_lobby_member_ready(o_st_handle.currentMember)) : o_st_handle.currentMember.ready;",
+        "Type": 1,
+        "OnMiss": "Error"
     },
     {
         "Entry": "gml_Object_obj_multiplayer_lobby_Draw_64",
@@ -197,15 +211,9 @@
         "Type": 1
     },
     {
-        "Entry": "gml_Object_obj_multiplayer_lobby_Create_0",
-        "Find": "                if (everyoneReady)\n                {\n                    send_packet(StartCountdownPacket, 3);\n                }",
-        "Value": "                if (everyoneReady)\n                {\n                    if (vs_online_is_custom() && vs_lobby_anyone_need_dl()) { vs_lobby_log(\"ui startgame skip need_dl\"); vs_lobby_dl_show_wait(); }\n                    else { if (vs_online_is_custom()) vs_lobby_log(\"ui startgame ok members=\" + string(array_length(members))); send_packet(StartCountdownPacket, 3); }\n                }\n                else if (vs_online_is_custom()) vs_lobby_log(\"ui startgame skip not-ready members=\" + string(array_length(members)));",
-        "Type": 1
-    },
-    {
         "Entry": "gml_GlobalScript_SendQueuePacket",
         "Find": "        o_st_handle.songQueue = arg0;",
-        "Value": "        o_st_handle.songQueue = arg0; if (vs_online_is_custom()) { vs_lobby_dl_on_queue(); vs_lobby_fix_queue_diff(); vs_lobby_refresh_ui(); vs_lobby_log(\"queue recv n=\" + string(array_length(arg0))); }",
+        "Value": "        if (vs_online_is_custom()) { vs_lobby_receive_queue(arg0, false); return; }\n        o_st_handle.songQueue = arg0;",
         "Type": 1
     },
     {
@@ -247,7 +255,7 @@
     {
         "Entry": "gml_GlobalScript_SendQueuePacket",
         "Find": "            member.ready = status;",
-        "Value": "            member.ready = status;\n            if (vs_online_is_custom() && !vs_lobby_score_live()) { vs_member_set_score(member, _sc); vs_member_set_flag(member, _fl); }",
+        "Value": "            if (!vs_online_is_custom()) member.ready = status;\n            if (vs_online_is_custom() && !vs_lobby_score_live()) { vs_member_set_score(member, _sc); vs_member_set_flag(member, _fl); }",
         "Type": 0
     },
     {
@@ -264,9 +272,31 @@
     },
     {
         "Entry": "gml_GlobalScript_SendReadyPacket",
-        "Find": "            member.ready = arg0;",
-        "Value": "            member.ready = arg0; if (vs_online_is_custom()) vs_lobby_log(\"ready from=\" + string(arg1) + \" ready=\" + string(arg0));",
-        "Type": 1
+        "Find": "function SendReadyPacket(arg0) : BasePacket(arg0, false, 1) constructor",
+        "Value": "function SendReadyPacket(arg0) : BasePacket(arg0, false, 1, buffer_grow) constructor",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_GlobalScript_SendReadyPacket",
+        "Find": "        buffer_write(buffer, buffer_u8, arg0);",
+        "Value": "        buffer_write(buffer, buffer_u8, arg0);\n        if (vs_online_is_custom()) vs_lobby_ready_write(buffer, arg0);",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_GlobalScript_SendReadyPacket",
+        "Find": "        buffer_delete(arg0);\n        return isReady;",
+        "Value": "        var vote = vs_online_is_custom() ? vs_lobby_ready_read(arg0, isReady) : isReady;\n        buffer_delete(arg0);\n        return vote;",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_GlobalScript_SendReadyPacket",
+        "Find": "        if (instance_exists(obj_multiplayer_lobby))",
+        "Value": "        if (vs_online_is_custom()) { vs_lobby_receive_ready(arg0, arg1); return; }\n        if (instance_exists(obj_multiplayer_lobby))",
+        "Type": 1,
+        "OnMiss": "Error"
     },
     {
         "Entry": "gml_GlobalScript_ShowScorePacket",
@@ -724,13 +754,13 @@
     {
         "Entry": "gml_Object_obj_multiplayer_lobby_Create_0",
         "Find": "var s = o_st_handle.songQueue[0];",
-        "Value": "var s = o_st_handle.songQueue[0]; var song = undefined; var vsChoice = s.difficulty; if (vs_online_is_custom()) { var q = vs_lobby_queue_confirm_song(); if (q == undefined) return; song = struct_copy(q.song); vsChoice = q.difficulty; if (vs_live_wp_pin(s) == \"\") { if (!vs_lobby_song_has_diff(song, 3)) song.has_encore = false; if (variable_struct_exists(song, \"enc_data\")) song.allowed_difficulties = (s.difficulty == 3) ? [3] : [0, 1, 2]; } } else song = global.song_list[s.songId];",
+        "Value": "var s = o_st_handle.songQueue[0]; var song = undefined; var vsChoice = s.difficulty; if (vs_online_is_custom()) { var q = vs_lobby_queue_confirm_song(); if (q == undefined) return; song = q.song; vsChoice = q.difficulty; } else song = global.song_list[s.songId];",
         "Type": 0
     },
     {
         "Entry": "gml_Object_obj_multiplayer_lobby_Create_0",
         "Find": "select_difficulties: false",
-        "Value": "select_difficulties: struct_exists(song, \"vs_wp_pin\") || !(variable_struct_exists(song, \"enc_data\") && s.difficulty == 3)",
+        "Value": "select_difficulties: vs_online_is_custom() || !(variable_struct_exists(song, \"enc_data\") && s.difficulty == 3)",
         "Type": 0
     },
     {
@@ -742,7 +772,7 @@
     {
         "Entry": "gml_Object_obj_multiplayer_lobby_Create_0",
         "Find": "is_active = false;",
-        "Value": "if (!struct_exists(song, \"vs_wp_pin\")) { global.songselect_difficulty = difficulties[selected_difficulty].id; if (instance_exists(o_st_handle) && is_array(o_st_handle.songQueue) && array_length(o_st_handle.songQueue) > 0) o_st_handle.songQueue[0].difficulty = global.songselect_difficulty; } is_active = false;",
+        "Value": "if (!vs_online_is_custom()) { global.songselect_difficulty = difficulties[selected_difficulty].id; if (instance_exists(o_st_handle) && is_array(o_st_handle.songQueue) && array_length(o_st_handle.songQueue) > 0) o_st_handle.songQueue[0].difficulty = global.songselect_difficulty; } is_active = false;",
         "Type": 1
     },
     {
@@ -834,9 +864,30 @@
     },
     {
         "Entry": "gml_Object_o_songselect_main_Create_0",
+        "Find": "            is_selecting = false;\n            send_packet(AddSongPacket, ",
+        "Value": "            if (!vs_stock_wp_pick(selected_song, song_difficulty)) return;\n            is_selecting = false;\n            send_packet(AddSongPacket, ",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_songselect_main_Create_0",
         "Find": "send_packet(AddSongPacket, ",
         "Value": "if (vs_online_is_custom()) vs_lobby_log(vs_lobby_is_owner() ? \"ui AddSong\" : \"ui SuggestSong\"); send_packet(vs_lobby_is_owner() ? AddSongPacket : SuggestSongPacket, ",
         "Type": 0
+    },
+    {
+        "Entry": "gml_Object_o_songselectold_Other_10",
+        "Find": "    ignore_inputs = true;",
+        "Value": "    if (global.multiplayerLobby && !vs_stock_wp_pick(cursor_song_id, global.songselect_difficulty)) exit;\n    ignore_inputs = true;",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_songselect_shatterold_Other_10",
+        "Find": "global.df_load = cursor_song_id.difficulty_name;",
+        "Value": "if (global.multiplayerLobby && vs_online_is_custom()) { show_message(\"Boundary Shatters are not supported in VS Online rooms.\"); exit; }\nglobal.df_load = cursor_song_id.difficulty_name;",
+        "Type": 1,
+        "OnMiss": "Error"
     },
     {
         "Entry": "gml_Object_o_songselect_main_Create_0",
@@ -977,14 +1028,15 @@
     {
         "Entry": "gml_Object_obj_multiplayer_lobby_Create_0",
         "Find": "obj_multiplayer_lobby.isReady = true;\n            send_packet(SendReadyPacket, true);",
-        "Value": "if (vs_live_wp_confirm(struct_get_fallback(song, \"vs_wp_pin\", \"\"), difficulties[selected_difficulty].id)) return;\n            obj_multiplayer_lobby.isReady = true;\n            if (vs_online_is_custom()) send_packet(SendPlayerInfoPacket);\n            else if (instance_exists(o_st_handle) && is_array(o_st_handle.songQueue) && array_length(o_st_handle.songQueue) > 0) send_packet(AddSongPacket, o_st_handle.songQueue[0]);\n            send_packet(SendReadyPacket, true);",
+        "Value": "if (vs_online_is_custom()) { vs_lobby_confirm_ready(vs_wp_round, difficulties[selected_difficulty].id); return; }\n            obj_multiplayer_lobby.isReady = true;\n            if (instance_exists(o_st_handle) && is_array(o_st_handle.songQueue) && array_length(o_st_handle.songQueue) > 0) send_packet(AddSongPacket, o_st_handle.songQueue[0]);\n            send_packet(SendReadyPacket, true);",
         "Type": 0
     },
     {
         "Entry": "gml_GlobalScript_AddSongPacket",
-        "Find": "o_st_handle.songQueue = [arg0];",
-        "Value": "o_st_handle.songQueue = [arg0];global.songselect_difficulty = arg0.difficulty; if (vs_online_is_custom()) { vs_lobby_bind_queue_song_id(arg0); vs_lobby_dl_on_queue(); send_packet(SendPlayerInfoPacket); vs_lobby_log(\"AddSong songId=\" + string(arg0.songId) + \" diff=\" + string(arg0.difficulty) + \" chart=\" + vs_online_queue_chart_id(arg0)); }",
-        "Type": 0
+        "Find": "o_st_handle.shadowSong = undefined;",
+        "Value": "o_st_handle.shadowSong = undefined;\n        if (vs_online_is_custom()) { vs_lobby_receive_queue([arg0], true); return; }",
+        "Type": 0,
+        "OnMiss": "Error"
     },
     {
         "Entry": "gml_Object_o_songselect_newconfirm_Create_0",
@@ -995,7 +1047,7 @@
     {
         "Entry": "gml_Object_o_songselect_newconfirm_Create_0",
         "Find": "var max_d = has_encore ? 4 : 3;",
-        "Value": "if (global.multiplayerLobby && !struct_exists(song, \"vs_wp_pin\")) has_encore = vs_lobby_song_has_diff(song, 3);var max_d = struct_exists(song, \"vs_wp_pin\") ? 5 : (has_encore ? 4 : 3);",
+        "Value": "if (global.multiplayerLobby && !struct_exists(song, \"vs_wp_difficulty_menu\")) has_encore = vs_lobby_song_has_diff(song, 3);var max_d = (struct_exists(song, \"vs_wp_difficulty_menu\") || has_encore) ? 4 : 3;",
         "Type": 0
     },
     {
@@ -1007,7 +1059,7 @@
     {
         "Entry": "gml_Object_obj_multiplayer_lobby_Create_0",
         "Find": "selected_difficulty: s.difficulty",
-        "Value": "selected_difficulty: vsChoice",
+        "Value": "vs_wp_round: vs_online_is_custom() ? vs_lobby_round_key(s) : \"\",\n        selected_difficulty: vsChoice",
         "Type": 1,
         "OnMiss": "Error"
     },
@@ -1021,7 +1073,7 @@
     {
         "Entry": "gml_Object_o_songselect_newconfirm_Create_0",
         "Find": "selected_difficulty = clamp(selected_difficulty, 0, array_length(difficulties) - 1);",
-        "Value": "if (struct_exists(song, \"vs_wp_pin\")) selected_difficulty = max(0, array_get_index(difficulties, selected_difficulty)); else selected_difficulty = clamp(selected_difficulty, 0, array_length(difficulties) - 1);",
+        "Value": "if (struct_exists(song, \"vs_wp_difficulty_menu\")) selected_difficulty = max(0, array_get_index(difficulties, selected_difficulty)); else selected_difficulty = clamp(selected_difficulty, 0, array_length(difficulties) - 1);",
         "Type": 1,
         "OnMiss": "Error"
     },
@@ -1087,13 +1139,13 @@
     {
         "Entry": "gml_GlobalScript_SendPlayerInfoPacket",
         "Find": "        buffer_write(buffer, buffer_u8, global.highest_class);\n        return buffer;",
-        "Value": "        buffer_write(buffer, buffer_u8, global.highest_class);\n        buffer_write(buffer, buffer_bool, true);\n        if (vs_online_is_custom()) { buffer_write(buffer, buffer_s8, vs_lobby_local_play_diff()); buffer_write(buffer, buffer_u8, vs_lobby_local_autoplay() ? 1 : 0); buffer_write(buffer, buffer_u8, vs_lobby_need_code()); vs_stock_write_ack(buffer); }\n        return buffer;",
+        "Value": "        buffer_write(buffer, buffer_u8, global.highest_class);\n        buffer_write(buffer, buffer_bool, true);\n        if (vs_online_is_custom()) { buffer_write(buffer, buffer_s8, vs_lobby_local_play_diff()); buffer_write(buffer, buffer_u8, vs_lobby_local_autoplay() ? 1 : 0); buffer_write(buffer, buffer_u8, vs_lobby_need_code()); vs_lobby_write_chart_ack(buffer); }\n        return buffer;",
         "Type": 1
     },
     {
         "Entry": "gml_GlobalScript_SendPlayerInfoPacket",
         "Find": "        buffer_write(buffer, buffer_u8, global.highest_class);\n        if (vs_online_is_custom())\n        {\n            buffer_write(buffer, buffer_bool, true);\n            buffer_write(buffer, buffer_s8, vs_lobby_local_play_diff());\n            buffer_write(buffer, buffer_u8, vs_lobby_local_autoplay() ? 1 : 0);\n            buffer_write(buffer, buffer_u8, vs_lobby_local_need_dl() ? 1 : 0);\n        }\n        return buffer;",
-        "Value": "        buffer_write(buffer, buffer_u8, global.highest_class);\n        buffer_write(buffer, buffer_bool, true);\n        if (vs_online_is_custom())\n        {\n            buffer_write(buffer, buffer_s8, vs_lobby_local_play_diff());\n            buffer_write(buffer, buffer_u8, vs_lobby_local_autoplay() ? 1 : 0);\n            buffer_write(buffer, buffer_u8, vs_lobby_need_code()); vs_stock_write_ack(buffer);\n        }\n        return buffer;",
+        "Value": "        buffer_write(buffer, buffer_u8, global.highest_class);\n        buffer_write(buffer, buffer_bool, true);\n        if (vs_online_is_custom())\n        {\n            buffer_write(buffer, buffer_s8, vs_lobby_local_play_diff());\n            buffer_write(buffer, buffer_u8, vs_lobby_local_autoplay() ? 1 : 0);\n            buffer_write(buffer, buffer_u8, vs_lobby_need_code()); vs_lobby_write_chart_ack(buffer);\n        }\n        return buffer;",
         "Type": 1
     },
     {
@@ -1587,7 +1639,7 @@
     {
         "Entry": "gml_GlobalScript_AddSongPacket",
         "Find": "buffer_write(buffer, buffer_s8, arg0.difficulty);\n        return buffer;",
-        "Value": "buffer_write(buffer, buffer_s8, arg0.difficulty);\n        if (vs_online_is_custom())\n        {\n            buffer_write(buffer, buffer_string, vs_online_queue_chart_id(arg0));\n            buffer_write(buffer, buffer_string, vs_live_wp_pin(arg0));\n        }\n        return buffer;",
+        "Value": "buffer_write(buffer, buffer_s8, arg0.difficulty);\n        if (vs_online_is_custom())\n        {\n            buffer_write(buffer, buffer_string, vs_online_queue_chart_id(arg0));\n            buffer_write(buffer, buffer_string, vs_live_wp_pin(arg0));\n            buffer_write(buffer, buffer_string, vs_lobby_new_round_id());\n        }\n        return buffer;",
         "Type": 0
     },
     {
@@ -1832,6 +1884,34 @@
         "Find": "global.song_list[global.song_id_last]",
         "Value": "vs_live_current_song()",
         "Type": 0,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_transitionsong_Create_0",
+        "Find": "transition_bg = instance_create_depth(160, 90, -920, o_transition_bg,",
+        "Value": "// Lift the whole DLPlay intro above the Main Menu rating box (-3000).\nvar live_run = vs_live_room_run();\nintro_depth_offset = (live_run != undefined && live_run.origin == \"menu\" && live_run.phase == \"playing\"\n    && room == live_run.returnRoom) ? -3000 : 0;\ntransition_bg = instance_create_depth(160, 90, -920 + intro_depth_offset, o_transition_bg,",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_transitionsong_Alarm_0",
+        "Find": "-999, o_drapetransition,",
+        "Value": "-999 + intro_depth_offset, o_drapetransition,",
+        "Type": 0,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_transitionsong_Alarm_0",
+        "Find": "-1200 - i, o_transitionletter,",
+        "Value": "-1200 - i + intro_depth_offset, o_transitionletter,",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_transitionsong_Alarm_0",
+        "Find": "-1300, o_transitionjacket,",
+        "Value": "-1300 + intro_depth_offset, o_transitionjacket,",
+        "Type": 1,
         "OnMiss": "Error"
     },
     {

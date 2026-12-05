@@ -100,7 +100,7 @@ function vs_song_update_start(_st, _detail)
     var previous = vs_csm_read_json_file(root + ".vs_download.json");
     var tracked = is_struct(previous) && struct_get_fallback(previous, "serverId", "") == _st.serverId;
     if (vs_song_update_copy_exists(root, cid) && !tracked)
-        return "Local song left unchanged. Use Play Once or move it before installing.";
+        return "Local song left unchanged. Use Download Play or move it before installing.";
     var manifest = vs_song_update_manifest(_detail.files);
     if (!is_struct(manifest) || !struct_exists(manifest, "info.json")) return "Invalid song file manifest.";
     var before = vs_song_update_scan(root);

@@ -24,6 +24,13 @@ if test (count $argv) -eq 1
     end
 end
 
+for file in raw/csm_vfs_image.dll codes/gml_GlobalScript_csm_vfs_image.gml vendor/csm-vfs-image/src/vfs_image.c
+    if not test -s $mod_dir/$file
+        echo "dist_build: missing bundled CSM VFS image component: $file" >&2
+        exit 1
+    end
+end
+
 set -l scratch (mktemp -d)
 or exit 1
 function clean_dist_stage --on-event fish_exit --inherit-variable scratch
@@ -43,7 +50,8 @@ function make_mod_zip --inherit-variable scratch --argument-names source folder 
         --exclude=.git --exclude=.github --exclude=.cursor \
         --exclude=.vscode --exclude=.idea --exclude=.editorconfig --exclude=.gitignore \
         --exclude=.DS_Store --exclude=dist --exclude=tests --exclude=node_modules \
-        --exclude=__pycache__ --exclude=dist_build.fish --exclude='*.csx' . \
+        --exclude=__pycache__ --exclude=dist_build.fish --exclude='*.csx' \
+        --exclude='./vendor/csm-vfs-image/build' . \
         | tar -C $tree/$folder -xf -
     set -l pipe_status $pipestatus
     if test $pipe_status[1] -ne 0; or test $pipe_status[2] -ne 0

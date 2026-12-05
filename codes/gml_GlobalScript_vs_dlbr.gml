@@ -947,7 +947,7 @@ function vs_dlbr_step()
         {
             live_offer = undefined;
             if (vs_live_install_safe(offer.chartId)) vs_dlbr_start_download(offer);
-            else vs_dlbr_set_status("A local copy exists. Play Once leaves it unchanged.");
+            else vs_dlbr_set_status("A local copy exists. Download Play leaves it unchanged.");
         }
         return;
     }
@@ -957,7 +957,7 @@ function vs_dlbr_step()
         if (keyboard_check_pressed(vk_escape) || input_check_pressed(5))
         {
             vs_live_discard();
-            vs_dlbr_set_status("Play Once cancelled.");
+            vs_dlbr_set_status("Download Play cancelled.");
         }
         return;
     }
@@ -1754,6 +1754,11 @@ function vs_dlbr_on_local_web(_ok, _data, _status)
     }
 }
 
+function vs_dlbr_detail_diff_visible(_diff)
+{
+    return _diff != "" && (!global.vs_dlbr_from_lobby || vs_online_diff_api(_diff) != "prelude");
+}
+
 function vs_dlbr_detail_diff_list()
 {
     var out = [];
@@ -1766,13 +1771,14 @@ function vs_dlbr_detail_diff_list()
             var chd = detail.charts[i];
             var d = "";
             if (chd != undefined && variable_struct_exists(chd, "difficulty")) d = string(chd.difficulty);
-            if (d != "") array_push(out, d);
+            if (vs_dlbr_detail_diff_visible(d)) array_push(out, d);
             i++;
         }
         return out;
     }
-    if (variable_struct_exists(detail, "diffs") && is_array(detail.diffs)) return detail.diffs;
-    if (variable_struct_exists(detail, "difficultyName") && string(detail.difficultyName) != "")
+    if (variable_struct_exists(detail, "diffs") && is_array(detail.diffs))
+        return array_filter(detail.diffs, vs_dlbr_detail_diff_visible);
+    if (variable_struct_exists(detail, "difficultyName") && vs_dlbr_detail_diff_visible(string(detail.difficultyName)))
     {
         array_push(out, string(detail.difficultyName));
     }
@@ -1830,14 +1836,18 @@ function vs_dlbr_active_chart()
         repeat (array_length(detail.charts))
         {
             var chd = detail.charts[i];
-            if (chd != undefined && variable_struct_exists(chd, "difficulty") && vs_dlbr_diff_same(chd.difficulty, want))
+            if (chd != undefined && variable_struct_exists(chd, "difficulty")
+                && vs_dlbr_detail_diff_visible(chd.difficulty) && vs_dlbr_diff_same(chd.difficulty, want))
             {
                 return chd;
             }
             i++;
         }
         if (detail_diff_i >= 0 && detail_diff_i < array_length(detail.charts))
-            return detail.charts[detail_diff_i];
+        {
+            var fallback = detail.charts[detail_diff_i];
+            if (is_struct(fallback) && vs_dlbr_detail_diff_visible(struct_get_fallback(fallback, "difficulty", ""))) return fallback;
+        }
     }
     return undefined;
 }
@@ -1939,9 +1949,10 @@ function vs_dlbr_detail_buttons()
     if (r != undefined)
     {
         if (r.downloaded) array_push(b, { id: "jump", label: "Play" });
-        if (!global.vs_dlbr_from_lobby && r.kind == 0 && is_struct(detail)
-            && struct_get_fallback(detail, "liveRevision", "") != "" && is_struct(vs_dlbr_active_chart()))
-            array_push(b, { id: "live", label: "Play Once" });
+        var chart = vs_dlbr_active_chart();
+        if (r.kind == 0 && is_struct(detail) && struct_get_fallback(detail, "liveRevision", "") != ""
+            && is_struct(chart) && (!global.vs_dlbr_from_lobby || (vs_lobby_is_owner() && vs_lobby_wp_slot(chart.difficulty) >= 0)))
+            array_push(b, { id: "live", label: "DLPlay", disabled: !global.vs_dlbr_from_lobby && vs_live_block_reason() != "" });
         if (!r.downloaded) array_push(b, { id: "dl", label: "Get" });
         else if ((r.tracked && r.need > 0) || (!r.tracked && r.kind != 0)) array_push(b, { id: "dl", label: r.tracked ? "Update" : "Get" });
         if (r.downloaded) array_push(b, { id: "del", label: "Del" });
@@ -2047,6 +2058,26 @@ function vs_dlbr_detail_act(_id)
     }
     if (_id == "live")
     {
+        if (global.vs_dlbr_from_lobby)
+        {
+            var chart = vs_dlbr_active_chart();
+            var slot = is_struct(chart) ? vs_lobby_wp_slot(chart.difficulty) : -1;
+            var queueError = vs_live_wp_catalog_queue(detail, slot);
+            if (queueError == "") instance_destroy();
+            else
+            {
+                vs_dlbr_close_detail();
+                vs_dlbr_set_status(queueError);
+            }
+            return;
+        }
+        var why = vs_live_block_reason();
+        if (why != "")
+        {
+            vs_dlbr_close_detail();
+            vs_dlbr_set_status(why);
+            return;
+        }
         var row = vs_dlbr_detail_row();
         var ch = vs_dlbr_active_chart();
         if (row != undefined && is_struct(ch) && !global.vs_dlbr_from_lobby)
@@ -2060,7 +2091,7 @@ function vs_dlbr_detail_act(_id)
             else
             {
                 vs_dlbr_close_detail();
-                vs_dlbr_set_status("Another Play Once session is open.");
+                vs_dlbr_set_status("Another Download Play session is open.");
             }
         }
         return;
@@ -2101,8 +2132,9 @@ function vs_dlbr_live_done(_run, _why)
         if (vs_live_start(_run, { clear_room: room })) instance_destroy();
         else
         {
+            var why = vs_live_block_reason();
             vs_live_discard();
-            vs_dlbr_set_status("Could not start Play Once.");
+            vs_dlbr_set_status(why == "" ? "Could not start Download Play." : why);
         }
     }
 }
@@ -2644,7 +2676,14 @@ function vs_dlbr_draw_detail()
         }
         if (rowY + 12 > py + ph - 1) break;
         var on = (i == detail_btn);
-        if (on)
+        var disabled = struct_get_fallback(btns[i], "disabled", false);
+        if (disabled)
+        {
+            draw_set_color(on ? make_color_rgb(84, 87, 96) : make_color_rgb(40, 44, 52));
+            draw_rectangle(bx, rowY, bx + bww, rowY + 12, false);
+            draw_set_color(make_color_rgb(164, 169, 179));
+        }
+        else if (on)
         {
             draw_set_color((btns[i].id == "yes" || btns[i].id == "del") ? make_color_rgb(241, 75, 107) : make_color_rgb(240, 210, 70));
             draw_rectangle(bx, rowY, bx + bww, rowY + 12, false);

@@ -1,44 +1,8 @@
-// One RAM session: staging -> ready -> playing -> results. No song-list row,
-// download marker, media cache entry, or chart folder is created by this path.
+// One chart mount: staging -> ready -> playing -> results. No song-list row,
+// download marker, media cache entry, or installed chart folder is created.
 function vs_live_session()
 {
     return variable_global_exists("vs_live_run") ? global.vs_live_run : undefined;
-}
-
-function vs_live_audio_api()
-{
-    if (!variable_global_exists("vs_live_native_api"))
-    {
-        var dll = program_directory + "vividstasis_optimization.dll";
-        try
-        {
-            global.vs_live_native_api = {
-                available: external_define(dll, "vs_live_audio_available", dll_cdecl, ty_real, 0),
-                probe: external_define(dll, "vs_live_audio_probe", dll_cdecl, ty_real, 2, ty_string, ty_real),
-                play: external_define(dll, "vs_live_audio_play", dll_cdecl, ty_real, 2, ty_string, ty_real),
-                release: external_define(dll, "vs_live_audio_release", dll_cdecl, ty_real, 0),
-                layout: external_define(dll, "vs_live_pcm_layout", dll_cdecl, ty_real, 2, ty_string, ty_real),
-                decode: external_define(dll, "vs_live_pcm_decode", dll_cdecl, ty_real, 4, ty_string, ty_real, ty_string, ty_real)
-            };
-        }
-        catch (_e)
-        {
-            global.vs_live_native_api = undefined;
-            vs_csm_play_log("Play Once: could not bind audio exports: " + string(_e));
-        }
-    }
-    return global.vs_live_native_api;
-}
-
-function vs_live_audio_error()
-{
-    return "Update VS Online's audio DLL and relaunch.";
-}
-
-function vs_live_prefers_custom(_api)
-{
-    if (global.op_use_gamemaker_audio) return false;
-    try { return external_call(_api.available) == 1; } catch (_e) { return false; }
 }
 
 function vs_live_room_run()
@@ -48,12 +12,19 @@ function vs_live_room_run()
     return is_struct(run.song) && global.song_id_last == -1 && global.ch_load == run.song.chart_id ? run : undefined;
 }
 
-// Use the staged backend for this run only. Do not change the audio setting
-// when Custom is selected but its device cannot play the downloaded track.
 function vs_live_use_gamemaker_audio()
 {
-    var run = vs_live_room_run();
-    return run == undefined ? global.op_use_gamemaker_audio : run.backend == "gm";
+    return vs_live_room_run() == undefined && csm_use_gamemaker_audio();
+}
+
+function vs_live_block_reason()
+{
+    if (global.op_use_gamemaker_audio) return "Download Play requires the Custom audio engine. Change it in Settings.";
+    if (!csm_custom_audio_ready())
+        return "Download Play requires the current Reaver Engine with Custom audio active.";
+    if (!csm_vfs_image_ready())
+        return "The Download Play image decoder is missing or incompatible. Reinstall VS Online.";
+    return "";
 }
 
 function vs_live_current_song()
@@ -103,62 +74,11 @@ function vs_live_chart_valid(_chart)
 }
 
 // Mounted .vsm uses the same object, proxy and MPF grammar as installed
-// charts. Bound range expansion before invoking the shared parser.
+// charts. The shared parser validates too; this keeps the Play Once error
+// message specific to the mount path.
 function vs_live_mods_valid(_lines)
 {
-    var expanded = 0;
-    var proxyCount = 0;
-    var highestProxy = -1;
-    var mpf = false;
-    try
-    {
-        for (var i = 0; i < array_length(_lines); i++)
-        {
-            var line = string_trim(_lines[i]);
-            if (line == "") continue;
-            if (line == "mpf") { mpf = true; continue; }
-            if (string_starts_with(line, "!"))
-            {
-                var header = string_split(string_delete(line, 1, 1), ":");
-                if (array_length(header) != 2) return false;
-                var key = string_trim(header[0]);
-                var value = string_trim(header[1]);
-                if (key == "obj")
-                {
-                    var obj = asset_get_index(value);
-                    if (!object_exists(obj) || (obj != obj_base_gimmick && !object_is_ancestor(obj, obj_base_gimmick))) return false;
-                }
-                if (key == "proxies")
-                {
-                    proxyCount = real(value);
-                    if (!(proxyCount >= 0 && proxyCount <= 256 && proxyCount == floor(proxyCount))) return false;
-                }
-                continue;
-            }
-            var fields = string_split(line, ",");
-            if (mpf)
-            {
-                if (array_length(fields) != 3 || fields[2] == "" || real(fields[1]) < real(fields[0])) return false;
-                continue;
-            }
-            if (array_length(fields) != 7) return false;
-            var beats = string_split(fields[0], ":");
-            var first = real(beats[0]);
-            var last = array_length(beats) > 1 ? real(beats[1]) : first;
-            var increment = array_length(beats) > 2 ? real(beats[2]) : 1;
-            if (!(increment > 0 && first >= -10000 && last <= 25000 && last >= first && first + increment > first)) return false;
-            expanded += 1 + floor((last - first) / increment);
-            if (expanded > 12000) return false;
-            var proxy = real(fields[6]);
-            if (proxy != floor(proxy) || proxy >= 256) return false;
-            highestProxy = max(highestProxy, proxy);
-            if (!(real(fields[1]) >= 0)) return false;
-            if (fields[3] != "_" && real(fields[3]) != real(fields[3])) return false;
-            if (fields[4] != "_" && real(fields[4]) != real(fields[4])) return false;
-        }
-    }
-    catch (_e) { return false; }
-    return highestProxy < proxyCount;
+    return vs_csm_mods_valid(_lines);
 }
 
 function vs_live_song_row(_data, _slot)
@@ -177,7 +97,9 @@ function vs_live_song_row(_data, _slot)
     row.bpm_display = string(_data.bpmDisplay);
     if (!(vs_csm_safe_real(row.bpm_display, -1) > 0)) row.bpm_display = string(max(1, _data.bpm));
     if (!(vs_csm_safe_real(row.bpm_display, -1) > 0)) row.bpm_display = "120";
-    row.audio_id = -1; // Custom engine takes the buffer, not a GameMaker sound asset.
+    // The Custom path never reads this value, but a stock fallthrough must
+    // not hand -1 to precise_audio_load_sound.
+    row.audio_id = music_chart_desparola;
     row.jacket = song_generic;
     row.jacket_artist = vs_utf8_fix_string(struct_get_fallback(_data, "jacketArtist", ""));
     row.has_encore = _slot == 3 ? "1.0" : false;
@@ -191,12 +113,12 @@ function vs_live_song_row(_data, _slot)
 
 function vs_live_fetch(_id, _cid, _diff, _revision, _origin, _context, _done)
 {
-    if (vs_live_session() != undefined || _revision == "") return false;
+    if (vs_live_block_reason() != "" || vs_live_session() != undefined || !is_string(_revision) || _revision == "") return false;
     var slot = array_get_index(["OPENING", "MIDDLE", "FINALE", "ENCORE", "PRELUDE"], _diff);
     if (slot < 0) return false;
     var run = { sid: _id, cid: _cid, diff: _diff, slot: slot, revision: _revision, origin: _origin,
-        context: _context, done: _done, phase: "staging", backend: "", audio: -1, gmSound: -1,
-        duration: 0, chart: undefined, modLines: [], source: new CsmMemoryChartSource(vs_live_decode_sprite), cursor: 0, chunkOffset: 0, chunkBuffer: -1, received: 0,
+        context: _context, done: _done, phase: "staging", audio_name: "",
+        duration: 0, chart: undefined, modLines: [], source: new CsmMemoryChartSource(), cursor: 0, chunkOffset: 0, chunkBuffer: -1, received: 0,
         manifest: undefined, jacket: -1, record: undefined,
         song: undefined, sha: "", noteCount: 0, install: false, restart: false, failedLaunch: false, returnRoom: room };
     global.vs_live_run = run;
@@ -217,14 +139,16 @@ function vs_live_finish_fetch(_run, _why)
 
 function vs_live_http_why(_data, _fallback)
 {
-    return is_struct(_data) ? string(struct_get_fallback(_data, "message", _fallback)) : _fallback;
+    var why = is_struct(_data) ? string(struct_get_fallback(_data, "message", _fallback)) : _fallback;
+    // Older servers still send the former feature name in error messages.
+    return string_replace_all(why, "Play Once", "Download Play");
 }
 
 function vs_live_fetch_done(_ok, _data, _status)
 {
     var run = self;
     if (vs_live_session() != run) return;
-    if (!_ok) { vs_live_finish_fetch(run, vs_live_http_why(_data, "Could not fetch the Play Once song.")); return; }
+    if (!_ok) { vs_live_finish_fetch(run, vs_live_http_why(_data, "Could not fetch the Download Play song.")); return; }
     if (!is_struct(_data) || struct_get_fallback(_data, "id", "") != run.sid
         || struct_get_fallback(_data, "chartId", "") != run.cid
         || struct_get_fallback(_data, "revision", "") != run.revision
@@ -235,17 +159,17 @@ function vs_live_fetch_done(_ok, _data, _status)
     }
     if (!struct_exists(_data, "mountCount") || !is_struct(struct_get_fallback(_data, "entry", undefined)))
     {
-        vs_live_finish_fetch(run, "This server needs the Play Once folder update.");
+        vs_live_finish_fetch(run, "This server needs the Download Play folder update.");
         return;
     }
     if (!(_data.mountCount >= 1 && _data.mountCount <= 4096 && floor(_data.mountCount) == _data.mountCount))
     {
-        vs_live_finish_fetch(run, "Invalid Play Once folder manifest.");
+        vs_live_finish_fetch(run, "Invalid Download Play folder manifest.");
         return;
     }
-    var why = "Invalid Play Once folder manifest.";
+    var why = "Invalid Download Play folder manifest.";
     try { why = vs_live_check_manifest(_data); }
-    catch (_e) { vs_csm_play_log("Play Once manifest: " + string(_e)); }
+    catch (_e) { vs_csm_play_log("Download Play manifest: " + string(_e)); }
     if (why != "") { vs_live_finish_fetch(run, why); return; }
     run.manifest = _data;
     vs_live_fetch_files(run);
@@ -259,8 +183,8 @@ function vs_live_transfer_progress(_run)
 
 function vs_live_transfer_label(_run)
 {
-    if (!is_struct(_run.manifest)) return "Preparing Play Once...";
-    return "Downloading Play Once: " + string(floor(100 * vs_live_transfer_progress(_run))) + "%";
+    if (!is_struct(_run.manifest)) return "Preparing Download Play...";
+    return "Downloading Download Play: " + string(floor(100 * vs_live_transfer_progress(_run))) + "%";
 }
 
 function vs_live_fetch_files(_run)
@@ -275,15 +199,15 @@ function vs_live_files_done(_ok, _data, _status)
 {
     var run = self;
     if (vs_live_session() != run) return;
-    if (!_ok) { vs_live_finish_fetch(run, vs_live_http_why(_data, "Could not fetch the Play Once files.")); return; }
-    var why = "Invalid Play Once folder response.";
+    if (!_ok) { vs_live_finish_fetch(run, vs_live_http_why(_data, "Could not fetch the Download Play files.")); return; }
+    var why = "Invalid Download Play folder response.";
     try { why = vs_live_mount_batch(run, _data); }
-    catch (_e) { vs_csm_play_log("Play Once folder: " + string(_e)); }
+    catch (_e) { vs_csm_play_log("Download Play folder: " + string(_e)); }
     if (why != "") { vs_live_finish_fetch(run, why); return; }
     if (run.cursor < run.manifest.mountCount) { vs_live_fetch_files(run); return; }
-    why = "Could not open the Play Once chart.";
+    why = "Could not open the Download Play chart.";
     try { if (run.source.seal()) why = vs_live_stage(run, run.manifest); }
-    catch (_e) { vs_csm_play_log("Play Once stage: " + string(_e)); }
+    catch (_e) { vs_csm_play_log("Download Play stage: " + string(_e)); }
     run.manifest = undefined;
     vs_live_finish_fetch(run, why);
 }
@@ -292,7 +216,7 @@ function vs_live_check_manifest(_data)
 {
     var entries = struct_get_fallback(_data, "entries", undefined);
     if (!is_array(entries) || array_length(entries) != _data.mountCount)
-        return "This server needs the Play Once transfer update.";
+        return "This server needs the Download Play transfer update.";
     var names = {};
     var dirs = {};
     var total = 0;
@@ -303,25 +227,25 @@ function vs_live_check_manifest(_data)
         var name = csm_chart_relpath(file.name);
         if (name == undefined || name != file.name || !is_string(file.sha1) || string_length(file.sha1) != 40
             || !(file.size >= 0 && file.size <= 67108864 && floor(file.size) == file.size))
-            return "Invalid Play Once file entry.";
+            return "Invalid Download Play file entry.";
         var key = string_lower(name);
-        if (struct_exists(names, key) || struct_exists(dirs, key)) return "Conflicting Play Once file entry: " + name;
+        if (struct_exists(names, key) || struct_exists(dirs, key)) return "Conflicting Download Play file entry: " + name;
         variable_struct_set(names, key, true);
         var parent = vs_songstore_parent(key);
         while (parent != "")
         {
             var leaf = string_delete(parent, string_length(parent), 1);
-            if (struct_exists(names, leaf)) return "Conflicting Play Once file entry: " + name;
+            if (struct_exists(names, leaf)) return "Conflicting Download Play file entry: " + name;
             variable_struct_set(dirs, leaf, true);
             parent = vs_songstore_parent(leaf);
         }
         total += file.size;
-        if (total > 268435456) return "The song folder exceeds the Play Once memory limit.";
+        if (total > 268435456) return "The song folder exceeds the Download Play memory limit.";
         if (name == _data.entry.chart) chart = file.size;
         if (name == _data.entry.audio) audio = file.size;
     }
-    if (chart <= 0 || chart > 2097152) return "Invalid Play Once chart file.";
-    if (audio <= 0 || audio > 12582912) return "Invalid Play Once soundtrack.";
+    if (chart <= 0 || chart > 2097152) return "Invalid Download Play chart file.";
+    if (audio <= 0 || audio > 12582912) return "Invalid Download Play soundtrack.";
     _data.mountBytes = total;
     return "";
 }
@@ -329,33 +253,33 @@ function vs_live_check_manifest(_data)
 function vs_live_mount_batch(_run, _data)
 {
     if (!is_struct(_data) || _data.revision != _run.revision || _data.cursor != _run.cursor
-        || _data.offset != _run.chunkOffset || !is_array(_data.files)) return "Invalid Play Once transfer cursor.";
+        || _data.offset != _run.chunkOffset || !is_array(_data.files)) return "Invalid Download Play transfer cursor.";
     var count = array_length(_data.files);
-    if (count < 1 || count > 64) return "Invalid Play Once folder response.";
+    if (count < 1 || count > 64) return "Invalid Download Play folder response.";
     var budget = 8388608;
     for (var i = 0; i < count; i++)
     {
-        if (_run.cursor >= _run.manifest.mountCount) return "Invalid Play Once folder response.";
+        if (_run.cursor >= _run.manifest.mountCount) return "Invalid Download Play folder response.";
         var file = _data.files[i];
         var want = _run.manifest.entries[_run.cursor];
         if (!is_struct(file) || file.name != want.name || file.size != want.size || file.sha1 != want.sha1
-            || file.offset != _run.chunkOffset || !is_string(file.bytes)) return "Invalid Play Once file entry.";
+            || file.offset != _run.chunkOffset || !is_string(file.bytes)) return "Invalid Download Play file entry.";
         var bytes = min(budget, want.size - _run.chunkOffset);
         if (want.size == 0)
         {
             if (file.bytes != "" || want.sha1 != "da39a3ee5e6b4b0d3255bfef95601890afd80709")
-                return "Play Once file failed verification: " + want.name;
+                return "Download Play file failed verification: " + want.name;
         }
         else
         {
             if (bytes <= 0 || string_byte_length(file.bytes) != ceil(bytes / 3) * 4)
-                return "Invalid Play Once file chunk: " + want.name;
+                return "Invalid Download Play file chunk: " + want.name;
             var part = buffer_base64_decode(file.bytes);
-            if (!buffer_exists(part)) return "Invalid Play Once file chunk: " + want.name;
+            if (!buffer_exists(part)) return "Invalid Download Play file chunk: " + want.name;
             if (buffer_get_size(part) != bytes)
             {
                 buffer_delete(part);
-                return "Invalid Play Once file chunk: " + want.name;
+                return "Invalid Download Play file chunk: " + want.name;
             }
             if (bytes == want.size) _run.chunkBuffer = part;
             else
@@ -371,18 +295,18 @@ function vs_live_mount_batch(_run, _data)
         _run.chunkOffset += bytes;
         if (_run.chunkOffset < want.size)
         {
-            if (i + 1 != count) return "Unexpected entry after a partial Play Once file.";
+            if (i + 1 != count) return "Unexpected entry after a partial Download Play file.";
             break;
         }
         var buf = _run.chunkBuffer;
         if (want.size > 0 && string_lower(buffer_sha1(buf, 0, want.size)) != want.sha1)
-            return "Play Once file failed verification: " + want.name;
-        if (!_run.source.add(want.name, buf, want.size, want.sha1)) return "Conflicting Play Once file entry: " + want.name;
+            return "Download Play file failed verification: " + want.name;
+        if (!_run.source.add(want.name, buf, want.size, want.sha1)) return "Conflicting Download Play file entry: " + want.name;
         _run.chunkBuffer = -1;
         _run.chunkOffset = 0;
         _run.cursor++;
     }
-    return _run.cursor == _data.next && _run.chunkOffset == _data.nextOffset ? "" : "Invalid Play Once transfer cursor.";
+    return _run.cursor == _data.next && _run.chunkOffset == _data.nextOffset ? "" : "Invalid Download Play transfer cursor.";
 }
 
 function vs_live_stage(_run, _data)
@@ -392,26 +316,23 @@ function vs_live_stage(_run, _data)
     var audioName = _data.entry.audio;
     var chartSize = source.file_size(chartName);
     var audioSize = source.file_size(audioName);
-    if (chartSize <= 0 || chartSize > 2097152) return "Invalid Play Once chart file.";
-    if (audioSize <= 0 || audioSize > 12582912) return "Invalid Play Once soundtrack.";
+    if (chartSize <= 0 || chartSize > 2097152) return "Invalid Download Play chart file.";
+    if (audioSize <= 0 || audioSize > 12582912) return "Invalid Download Play soundtrack.";
     _run.chart = load_text_chart("", _run.diff, source, chartName, false);
-    if (!vs_live_chart_valid(_run.chart)) return "Invalid Play Once chart data.";
+    if (!vs_live_chart_valid(_run.chart)) return "Invalid Download Play chart data.";
     var mods = csm_chart_mod_name(source, _run.diff);
-    if (mods != undefined && source.file_size(mods) > 2097152) return "Play Once modifier file exceeds the memory limit.";
+    if (mods != undefined && source.file_size(mods) > 2097152) return "Download Play modifier file exceeds the memory limit.";
     var lines = csm_chart_mod_lines(source, _run.diff);
     if (lines != undefined)
     {
-        if (!vs_live_mods_valid(lines)) return "Invalid Play Once modifier data.";
+        if (!vs_live_mods_valid(lines)) return "Invalid Download Play modifier data.";
         _run.modLines = lines;
     }
-    _run.audio = source.read_buffer(audioName);
-    if (_run.audio < 0) return "Not enough memory for this track.";
-    var why = vs_live_prepare_audio(_run);
+    var why = vs_live_prepare_audio(_run, audioName);
     if (why != "") return why;
     _run.sha = source.sha1(chartName);
     _run.noteCount = _data.noteCount;
     _run.song = vs_live_song_row(_data, _run.slot);
-    _run.song.audio_id = _run.gmSound;
     var cover = struct_get_fallback(_data.entry, "jacket", "");
     if (cover != "")
     {
@@ -441,58 +362,11 @@ function vs_live_results_record()
     return row;
 }
 
-function vs_live_prepare_audio(_run)
+function vs_live_prepare_audio(_run, _name)
 {
-    var api = vs_live_audio_api();
-    if (api == undefined) return vs_live_audio_error();
-    var addr = string(buffer_get_address(_run.audio));
-    var bytes = buffer_get_size(_run.audio);
-    if (vs_live_prefers_custom(api))
-    {
-        _run.duration = external_call(api.probe, addr, bytes);
-        if (_run.duration > 0)
-        {
-            _run.backend = "custom";
-            return "";
-        }
-    }
-    var layout;
-    try { layout = external_call(api.layout, addr, bytes); }
-    catch (_e)
-    {
-        vs_csm_play_log("Play Once: PCM entry unavailable: " + string(_e));
-        return vs_live_audio_error();
-    }
-    var frames = floor(layout / 65536);
-    var rate = layout - frames * 65536;
-    if (!(rate >= 8000 && rate <= 48000 && floor(rate) == rate && frames > 0 && frames <= rate * 600))
-        return "Play Once could not decode this Ogg Vorbis track.";
-
-    var capacity = frames * 4;
-    var pcm = buffer_create(capacity, buffer_fixed, 1);
-    if (!buffer_exists(pcm)) return "Not enough memory for this track.";
-    // The runner counts GML writes, not writes through buffer_get_address().
-    // Mark the full range used before the native decoder fills it.
-    buffer_seek(pcm, buffer_seek_start, capacity - 1);
-    buffer_write(pcm, buffer_u8, 0);
-    buffer_seek(pcm, buffer_seek_start, 0);
-    var snd = -1;
-    try
-    {
-        if (external_call(api.decode, addr, bytes, string(buffer_get_address(pcm)), capacity) == capacity)
-            snd = audio_create_buffer_sound(pcm, buffer_s16, rate, 0, capacity, audio_stereo);
-    }
-    catch (_e) { vs_csm_play_log("Play Once: GameMaker audio preparation failed: " + string(_e)); }
-    if (snd == undefined || snd == -1)
-    {
-        buffer_delete(pcm);
-        return "Play Once could not create a GameMaker sound.";
-    }
-    buffer_delete(_run.audio);
-    _run.audio = pcm;
-    _run.gmSound = snd;
-    _run.backend = "gm";
-    _run.duration = frames / rate;
+    var why = vs_live_block_reason();
+    if (why != "") return why;
+    _run.audio_name = _name;
     return "";
 }
 
@@ -504,7 +378,7 @@ function vs_live_install_safe(_cid)
 
 function vs_live_start(_run, _options)
 {
-    if (_run == undefined || _run.phase != "ready" || _run.backend == "" || _run.audio < 0) return false;
+    if (_run == undefined || _run.phase != "ready" || _run.audio_name == "" || vs_live_block_reason() != "") return false;
     _run.phase = "playing";
     _options.song = _run.song;
     _options.gameplay_room = scene_gameplay;
@@ -526,30 +400,28 @@ function vs_live_chart(_cid, _diff)
 
 function vs_live_start_audio(_run)
 {
-    var api = vs_live_audio_api();
-    if (api == undefined || _run.backend != "custom" || _run.audio < 0) return false;
-    precise_audio_set_volume(global.op_music_volume);
-    return external_call(api.play, string(buffer_get_address(_run.audio)), buffer_get_size(_run.audio)) > 0;
+    if (_run.audio_name == "" || vs_live_block_reason() != "") return false;
+    var buf = _run.source.read_buffer(_run.audio_name);
+    if (!buffer_exists(buf)) return false;
+    var duration = 0;
+    try
+    {
+        precise_audio_set_volume(global.op_music_volume);
+        duration = precise_audio_load_sound(buf, csm_audio_vfs_version());
+    }
+    catch (_e) { vs_csm_play_log("Download Play: Custom audio load failed: " + string(_e)); }
+    buffer_delete(buf);
+    if (!(duration > 0 && duration <= 600)) return false;
+    _run.duration = duration;
+    return true;
 }
 
 function vs_live_drop_media(_run)
 {
-    if (_run.audio >= 0)
+    if (_run.audio_name != "")
     {
-        var reopen = false;
-        if (_run.backend == "gm")
-        {
-            audio_stop_sound(_run.gmSound);
-            audio_free_buffer_sound(_run.gmSound);
-            _run.gmSound = -1;
-        }
-        else if (_run.backend == "custom")
-        {
-            reopen = external_call(vs_live_audio_api().release) == 1;
-        }
-        buffer_delete(_run.audio);
-        _run.audio = -1;
-        if (reopen && !global.op_use_gamemaker_audio) precise_audio_init_device();
+        csm_audio_release();
+        _run.audio_name = "";
     }
     var pending = struct_get_fallback(_run, "chunkBuffer", -1);
     if (pending >= 0 && buffer_exists(pending)) buffer_delete(pending);
@@ -592,6 +464,24 @@ function vs_live_tick()
 {
     var run = vs_live_session();
     if (run == undefined) return;
+    if (run.phase == "staging" || run.phase == "ready")
+    {
+        var why = vs_live_block_reason();
+        if (why != "")
+        {
+            if (run.phase == "staging") vs_live_finish_fetch(run, why);
+            else
+            {
+                vs_live_discard();
+                if (run.origin == "wp" && vs_online_is_custom())
+                {
+                    vs_lobby_dl_unready();
+                    vs_lobby_dl_fail(why);
+                }
+            }
+            return;
+        }
+    }
     if (run.origin == "menu")
     {
         if (run.phase == "staging" && !instance_exists(vs_downloader_browser)) vs_live_discard();
@@ -637,9 +527,16 @@ function vs_live_mark_restart()
 
 function vs_live_fail_launch(_run)
 {
+    if (_run.failedLaunch) return;
     _run.failedLaunch = true;
     vs_live_drop_media(_run);
-    vs_csm_play_log("Play Once: " + _run.backend + " audio start failed");
+    var why = "Download Play could not load the chart or its audio.";
+    vs_csm_play_log(why);
+    if (_run.origin == "wp" && vs_online_is_custom())
+    {
+        send_packet(ReportScorePacket, { score_: 0, flag: 1 });
+        vs_lobby_dl_fail(why);
+    }
     room_goto(_run.returnRoom);
 }
 

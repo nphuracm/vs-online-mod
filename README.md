@@ -81,9 +81,10 @@ vs-online-mod/
 │   ├── gml_GlobalScript_vs_auth.gml         # 登录面板动作
 │   ├── gml_GlobalScript_SuggestSongPacket.gml
 │   └── gml_Object_vs_downloader_browser_*   # 下载管理器界面（只留实例变量）
+├── raw/csm_vfs_image.dll                    # 内置 Windows VFS 图片解码器
+├── vendor/csm-vfs-image/                   # 图片解码器源码
 ├── objects/vs_downloader_browser.json
 ├── sprites/sp_icon_vs_local_0.png           # 首页按钮图标
-├── raw/vividstasis_optimization.dll        # 6.2.2.2 补丁：自定义音频引擎读松散文件
 └── fonts/                     # CSM 的 CJK 点阵字体（FontReplacer）
 ```
 
@@ -100,9 +101,7 @@ vs-online-mod/
 
 VSOL 保留的差异都是刻意的：双根扫描（存档区 + `program_directory`）、`chart_path` / `chart_load_dir` 分离、`vs_online_is_custom()` 分流、成绩隔离、null/路径安全与日志。
 
-本 mod 保留玩家的音频引擎设置。随附的 `raw/vividstasis_optimization.dll` 让「Custom」引擎读取 `Custom Songs/` 的文件，也能从内存播放 Ogg。
-
-**版本钉子**：该 DLL 是按 **6.2.2.2 [F3D3B703]** 的 `vividstasis_optimization.dll` 打补丁的（stock 原文件 256000 字节 / sha256 `88dc24a4…`，patched 284672 字节 / `2505b505…`）。游戏本体一升级，VSML 仍会在每次启动时把这个旧 DLL 盖回去，补丁偏移可能失效——升级后必须用新版 DLL 重新打补丁，或先从 `raw/` 移除该文件。另外，过去被 CSM 强制写进 `system.ini` 的 `use_gamemaker_audio=1` 不会自动改回，需要在游戏设置的 Audio Engine 里手动切回「Custom」，才会用到 patched 引擎（默认值本来就是 Custom）。
+本 mod 内置 Windows VFS 图片解码器，不分发 Reaver Engine。用支持 CSM VFS 的 **Reaver Engine** 替换 **6.2.2.2 [F3D3B703]** 的原版音频扩展后，本地自制谱可使用「Custom」引擎。Reaver 只需一个 DLL，不需要附加 GML。没有兼容的 Reaver 时，自制谱使用 GameMaker 音频，不修改设置。若旧版 CSM 把设置改为 GameMaker 音频，请在 Audio Engine 中手动选回「Custom」。
 
 ## 谱面下载管理器（首页「Chart Downloader」）
 
@@ -118,15 +117,15 @@ VSOL 保留的差异都是刻意的：双根扫描（存档区 + `program_direct
 - **下载/更新**：`Enter` 下载/更新（只拉改动文件）；`G` = 整页批量更新所有「可更新」的谱（只动有记录的下载）。
 - **重载**：`R` 重新拉目录并刷新本地状态。
 
-### Play Once（只玩一次）
+### Download Play
 
-在首页 Chart Downloader 的线上谱面详情选择难度，再选 **Play Once**。游戏把整个歌曲目录载入内存，保留原有相对路径。开场和结算沿用普通选曲流程。若本地没有此谱，结算返回后可以选择安装刚才游玩的版本。
+在首页 Chart Downloader 的线上谱面详情选择难度，再选 **DLPlay**。游戏把整个歌曲目录载入内存，保留原有相对路径。开场和结算沿用普通选曲流程。若本地没有此谱，结算返回后可以选择安装刚才游玩的版本。
 
-Worldcross Play 会锁定服务器上的歌曲版本，但每位玩家仍可自行选择难度。本地文件缺失或版本不符时，可以选择 **Play Once**，不改动曲库。临时游玩更换难度后，需要等待新难度载入才能就绪。使用服务器版本的房间需要所有玩家更新 VS Online 客户端。
+在 Worldcross Play 房间，主持人可以从现有的 **Downloader** 打开已发布歌曲的详情，选择难度并按 **DLPlay**，将它设为下一首。房间锁定服务器上的歌曲版本，但每位玩家仍可自行选择难度。本地文件符合房间版本时直接游玩；文件缺失或版本不符时，可以选择 **Download Play**，不改动曲库。每场只接受当前歌曲和所选难度的就绪状态。请让房间里的所有玩家更新 VS Online 客户端。
 
 更新已安装的服务器歌曲时，客户端先验证新文件，再替换曲库中的文件。检测到本地修改或新增文件时，会把原文件保存在 `Custom Songs/.vsolbak/` 下并提示玩家。对于未记录原始文件哈希的旧安装，凡是会被替换或移除的本地文件都会备份。客户端不会改动手动安装且未追踪的歌曲目录。
 
-Play Once 支持 6.2.2.2 的 **Custom** 和 **GameMaker** 音频引擎。两者都在客户端解码原始 Ogg。若 Custom 设备无法使用，仅本次游玩切换到 GameMaker，不修改设置。请同时更新服务端、VS Online 的 GML 和随附 DLL。需要读取歌曲文件的 gimmick 模组可以使用CSM Chart Resources 接口。旧版 CGM 需要更新才能读取内存目录。参阅 [Play Once 技术说明](tools/live_audio/README.md)。
+Download Play 需要启用 **Custom** 音频引擎，并安装支持音频 VFS 的 Reaver DLL。选择 GameMaker 音频时，DLPlay 不可用。Download Play 用内置的 Windows 图片解码器从内存读取曲绘和 gimmick 图片。解码器缺失时，DLPlay 不可用。需要读取歌曲文件的 gimmick 模组请参阅 [Download Play 技术说明](tools/live_audio/README.md)。
 
 ## 下载记录 / 如何辨别谱的来源
 
@@ -167,6 +166,8 @@ REST 用 **`https://`**。大厅用原生 **`wss://`**（默认与 REST 同主�
 
 ## 安装（测试）
 
-1. 把本目录放入 `vsml/mods/` 下（路径 `vsml/mods/vs-online-mod/codepatches.json`）。
-2. 运行 `vividstasisModLoader.exe` 应用补丁。`raw/vividstasis_optimization.dll` 只适用于 6.2.2.2；游戏换版本后先删除它，否则启动器会一直覆盖新版 DLL。
-3. 游戏设置 → VS Online → Custom Server 设为开启；确认存档目录存在 `vsonline` 文件。
+1. 把本目录放入 `vsml/mods/` 下（路径 `vsml/mods/vs-online-mod/codepatches.json`）。升级时请移除旧版 mod 目录再复制。
+2. 若要用 Custom 引擎游玩自制谱，安装与游戏版本匹配、支持 CSM VFS 的 Reaver DLL。移除旧版 `Reaver-Engine` 插件目录（包含附加 GML 的版本）。如果不用 Reaver，请恢复游戏的原版原生扩展。
+3. 如果 `vsml/mods/` 中仍有旧的独立 `CSM-VFS-Image` 插件，请移除它。本 mod 已内置该组件。
+4. 运行 `vividstasisModLoader.exe` 应用补丁。
+5. 游戏设置 → VS Online → Custom Server 设为开启；确认存档目录存在 `vsonline` 文件。

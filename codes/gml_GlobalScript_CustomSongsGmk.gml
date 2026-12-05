@@ -1,6 +1,64 @@
 // Vendored from Custom Songs Mod (upstream: ~/Scraps/vividstasis_re/vsmlmods/vsCSM).
 // Retains CSM's path + difficulty lookup and GLOBAL.vsm fallback.
 // Resolve handler names once the gameplay gimmick object exists.
+// Text .vsm is untrusted. Reject a file that would expand without bound or
+// name an object/proxy the game cannot schedule before the shared parser runs.
+function vs_csm_mods_valid(_lines)
+{
+    if (!is_array(_lines)) return false;
+    var expanded = 0;
+    var proxyCount = 0;
+    var highestProxy = -1;
+    var mpf = false;
+    try
+    {
+        for (var i = 0; i < array_length(_lines); i++)
+        {
+            var line = string_trim(_lines[i]);
+            if (line == "") continue;
+            if (line == "mpf") { mpf = true; continue; }
+            if (string_starts_with(line, "!"))
+            {
+                var header = string_split(string_delete(line, 1, 1), ":");
+                if (array_length(header) != 2) return false;
+                var key = string_trim(header[0]);
+                var value = string_trim(header[1]);
+                if (key == "obj")
+                {
+                    var obj = asset_get_index(value);
+                    if (!object_exists(obj) || (obj != obj_base_gimmick && !object_is_ancestor(obj, obj_base_gimmick))) return false;
+                }
+                if (key == "proxies")
+                {
+                    proxyCount = real(value);
+                    if (!(proxyCount >= 0 && proxyCount <= 256 && proxyCount == floor(proxyCount))) return false;
+                }
+                continue;
+            }
+            var fields = string_split(line, ",");
+            if (mpf)
+            {
+                if (array_length(fields) != 3 || fields[2] == "" || real(fields[1]) < real(fields[0])) return false;
+                continue;
+            }
+            if (array_length(fields) != 7) return false;
+            var beats = string_split(fields[0], ":");
+            var first = real(beats[0]);
+            var last = array_length(beats) > 1 ? real(beats[1]) : first;
+            var increment = array_length(beats) > 2 ? real(beats[2]) : 1;
+            if (!(increment > 0 && first >= -10000 && last <= 25000 && last >= first && first + increment > first)) return false;
+            expanded += 1 + floor((last - first) / increment);
+            if (expanded > 12000) return false;
+            var proxy = real(fields[6]);
+            if (proxy < -1 || proxy != floor(proxy) || proxy >= 256) return false;
+            highestProxy = max(highestProxy, proxy);
+            if (!(real(fields[1]) >= 0)) return false;
+        }
+    }
+    catch (_e) { return false; }
+    return highestProxy < proxyCount;
+}
+
 function load_text_mods(path, diff, _source = undefined)
 {
     var source = _source == undefined ? new CsmDiskChartSource(path) : _source;
@@ -10,6 +68,11 @@ function load_text_mods(path, diff, _source = undefined)
 
 function vs_csm_parse_mod_lines(lines)
 {
+    if (!vs_csm_mods_valid(lines))
+    {
+        vs_csm_play_log("Invalid text modifier data");
+        return undefined;
+    }
     var modsDefinition = { vs_text: true, data: { proxies: 0, obj: "obj_base_gimmick" }, mods: [], perFrame: [] };
     var mode = "mods";
     for (var row = 0; row < array_length(lines); row++)

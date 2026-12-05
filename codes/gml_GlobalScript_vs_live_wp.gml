@@ -13,7 +13,7 @@ function vs_live_wp_read_pin(_entry, _buf)
     var p = string_split(pin, ":");
     if (array_length(p) != 4 || p[0] == "" || string_length(p[1]) != 64 || p[2] == "") return;
     var slot = vs_csm_safe_real(p[3], -1);
-    if (slot < 0 || slot > 4 || floor(slot) != slot) return;
+    if (!vs_lobby_wp_has_slot(slot)) return;
     _entry.vs_live_pin = pin;
     _entry.vs_live_slot = slot;
 }
@@ -34,7 +34,7 @@ function vs_live_wp_native_ready(_entry)
     var run = vs_live_session();
     if (run == undefined || run.origin != "wp" || run.phase != "ready" || !is_struct(_entry)) return undefined;
     if (run.context != vs_live_wp_pin(_entry) || run.cid != vs_online_queue_chart_id(_entry)
-        || run.slot != vs_live_wp_state().slot || run.backend == "" || run.audio < 0) return undefined;
+        || run.slot != vs_live_wp_state().slot || run.audio_name == "" || vs_live_block_reason() != "") return undefined;
     return run;
 }
 
@@ -46,13 +46,21 @@ function vs_live_wp_state()
 
 function vs_live_wp_defer_add(_entry)
 {
-    if (!vs_online_is_custom() || !vs_lobby_is_owner() || !is_struct(_entry)
-        || struct_get_fallback(_entry, "vs_live_sent", false)) return false;
+    if (!vs_online_is_custom() || !vs_lobby_is_owner() || !is_struct(_entry)) return false;
+    if (!vs_lobby_wp_has_slot(_entry.difficulty))
+    {
+        vs_lobby_dl_fail("This difficulty is not available in Worldcross Play.");
+        return true;
+    }
+    if (struct_get_fallback(_entry, "vs_live_sent", false)) return false;
     var cid = vs_online_queue_chart_id(_entry);
     if (cid == "" || string_starts_with(cid, "stock/"))
     {
         vs_live_wp_state().lookup = undefined;
-        return false;
+        var why = vs_stock_wp_error(_entry, _entry.difficulty);
+        if (why == "") return false;
+        vs_lobby_dl_fail(why);
+        return true;
     }
     var item = { chart_id: cid, songId: _entry.songId, difficulty: _entry.difficulty, vs_live_sent: true };
     var job = { lobby: vs_lobby_lobby_id(), item: item, sid: "" };
@@ -98,12 +106,37 @@ function vs_live_wp_host_detail(_ok, _data, _status)
         return;
     }
     var rev = struct_get_fallback(_data, "liveRevision", "");
-    if (rev != "")
-    {
-        var nonce = string(current_time) + "-" + string(irandom(999999));
-        job.item.vs_live_pin = job.sid + ":" + rev + ":" + nonce + ":" + string(job.item.difficulty);
-    }
+    if (rev != "") job.item.vs_live_pin = vs_live_wp_make_pin(job.sid, rev, job.item.difficulty);
     send_packet(AddSongPacket, job.item);
+}
+
+function vs_live_wp_make_pin(_sid, _rev, _slot)
+{
+    var nonce = string(current_time) + "-" + string(irandom(999999));
+    return _sid + ":" + _rev + ":" + nonce + ":" + string(_slot);
+}
+
+function vs_live_wp_catalog_queue(_info, _slot)
+{
+    if (!vs_online_is_custom() || !vs_ws_is_open() || !vs_lobby_is_owner() || !instance_exists(obj_multiplayer_lobby))
+        return "Only the room host can select a server track.";
+    if (!is_struct(_info) || !array_contains(vs_live_wp_slots(_info), _slot)) return "Choose a difficulty first.";
+    if (!struct_get_fallback(_info, "isPublished", false)) return "Only published songs can be selected for Worldcross Download Play.";
+    var sid = struct_get_fallback(_info, "id", "");
+    var cid = struct_get_fallback(_info, "chartId", "");
+    var rev = struct_get_fallback(_info, "liveRevision", "");
+    if (sid == "" || cid == "" || string_starts_with(cid, "stock/") || string_length(rev) != 64)
+        return "This song has no Download Play revision.";
+    var item = { chart_id: cid, songId: 65535, difficulty: _slot, vs_live_sent: true,
+        vs_live_pin: vs_live_wp_make_pin(sid, rev, _slot) };
+    var why = vs_live_block_reason();
+    if (why != "" && !vs_live_wp_local_match(_info, item)) return why;
+    vs_chartmeta_remember(_info);
+    var st = vs_live_wp_state();
+    st.lookup = undefined;
+    st.hostFetchPin = item.vs_live_pin;
+    send_packet(AddSongPacket, item);
+    return "";
 }
 
 function vs_live_wp_local_match(_info, _entry)
@@ -167,6 +200,7 @@ function vs_live_wp_sync()
     st.info = undefined;
     st.localOK = false;
     st.checking = false;
+    st.error = "";
     if (pin == "") return;
     vs_lobby_dl_unready();
     vs_live_wp_check();
@@ -179,6 +213,7 @@ function vs_live_wp_check()
     var p = string_split(st.pin, ":");
     var job = { pin: st.pin, cid: vs_lobby_queued_chart_id(), rev: p[1] };
     st.checking = true;
+    st.error = "";
     vs_online_get_catalog_json("/api/v1/songs/" + vs_online_url_encode(p[0]), method(job, vs_live_wp_detail));
 }
 
@@ -187,31 +222,48 @@ function vs_live_wp_detail(_ok, _data, _status)
     var st = vs_live_wp_state();
     if (st.pin != self.pin || st.pin != vs_live_wp_pin(vs_live_wp_head())) return;
     st.checking = false;
-    if (_ok && is_struct(_data) && _data.chartId == self.cid && _data.liveRevision == self.rev)
+    if (_ok && is_struct(_data) && struct_get_fallback(_data, "chartId", "") == self.cid
+        && struct_get_fallback(_data, "liveRevision", "") == self.rev)
     {
         st.info = _data;
+        vs_chartmeta_remember(_data);
         var slots = vs_live_wp_slots(_data);
         if (!array_contains(slots, st.slot) && array_length(slots) > 0) st.slot = slots[0];
         st.localOK = array_length(slots) > 0 && vs_live_wp_local_match(_data, vs_live_wp_head());
+        if (array_length(slots) == 0) st.error = "The server song has no supported difficulty.";
     }
     else
     {
         st.info = undefined;
         st.localOK = false;
+        st.error = _ok ? "The server song changed; select it again."
+            : (_status == 404 ? "This account cannot find the room's server song." : "Could not verify the server song.");
     }
-    if (st.readyAfterInstall && st.localOK) vs_lobby_dl_reready();
+    var hostFetch = st.hostFetchPin == st.pin && vs_lobby_is_owner();
+    var autoReady = st.autoReady || st.readyAfterInstall || hostFetch;
+    st.autoReady = false;
     st.readyAfterInstall = false;
-    send_packet(SendPlayerInfoPacket);
+    if (hostFetch) st.hostFetchPin = "";
+    if (autoReady && st.localOK)
+    {
+        if (!vs_lobby_dl_reready()) send_packet(SendPlayerInfoPacket);
+    }
+    else if (hostFetch && array_contains(vs_live_wp_slots(st.info), st.slot))
+        vs_live_wp_fetch(vs_live_wp_head(), st.pin, st.slot);
+    else
+    {
+        if (hostFetch && st.error != "") vs_lobby_dl_fail(st.error);
+        send_packet(SendPlayerInfoPacket);
+    }
 }
 
 function vs_live_wp_slots(_info)
 {
     var slots = [];
-    if (!is_struct(_info) || !is_array(_info.charts)) return slots;
-    var names = ["opening", "middle", "finale", "encore", "prelude"];
+    if (!is_struct(_info) || !is_array(struct_get_fallback(_info, "charts", undefined))) return slots;
     for (var i = 0; i < array_length(_info.charts); i++)
     {
-        var slot = array_get_index(names, vs_online_diff_api(_info.charts[i].difficulty));
+        var slot = vs_lobby_wp_slot(_info.charts[i].difficulty);
         if (slot >= 0 && !array_contains(slots, slot)) array_push(slots, slot);
     }
     array_sort(slots, true);
@@ -239,13 +291,12 @@ function vs_live_wp_choice(_entry)
         var encName = vs_utf8_fix_string(struct_get_fallback(enc, "name", ""));
         if (encName != "") row.enc_data.name = encName;
     }
-    row.vs_wp_pin = st.pin;
+    row.vs_wp_difficulty_menu = true;
     row.allowed_difficulties = slots;
-    var names = ["opening", "middle", "finale", "encore", "prelude"];
     for (var i = 0; i < array_length(info.charts); i++)
     {
         var ch = info.charts[i];
-        var slot = array_get_index(names, vs_online_diff_api(ch.difficulty));
+        var slot = vs_lobby_wp_slot(ch.difficulty);
         if (slot < 0) continue;
         var key = string(slot + 1);
         variable_struct_set(row, "difficulty_display_" + key, string(ch.difficultyDisplay));
@@ -257,17 +308,20 @@ function vs_live_wp_choice(_entry)
 
 function vs_live_wp_can_fetch()
 {
-    return vs_live_wp_pin(vs_live_wp_head()) != "" && !vs_live_wp_state().localOK;
+    return vs_live_wp_pin(vs_live_wp_head()) != "" && !vs_live_wp_state().localOK && vs_live_block_reason() == "";
 }
 
 function vs_live_wp_choose()
 {
     if (!instance_exists(obj_multiplayer_lobby)) return;
+    var why = vs_live_block_reason();
+    if (why != "") { vs_lobby_dl_fail(why); return; }
     var st = vs_live_wp_state();
     if (array_length(vs_live_wp_slots(st.info)) == 0)
     {
+        var message = st.error;
         if (!st.checking) vs_live_wp_check();
-        vs_lobby_dl_fail("Waiting for the room's song revision. Try again shortly.");
+        vs_lobby_dl_fail(message == "" ? "Waiting for the room's song revision. Try again shortly." : message);
         return;
     }
     vs_lobby_dl_close();
@@ -288,7 +342,6 @@ function vs_live_wp_confirm(_pin, _slot)
         vs_live_wp_cancel(true);
     }
     st.slot = _slot;
-    global.songselect_difficulty = _slot;
     if (st.localOK || vs_live_wp_native_ready(entry) != undefined)
     {
         vs_lobby_dl_reready();
@@ -300,11 +353,14 @@ function vs_live_wp_confirm(_pin, _slot)
 
 function vs_live_wp_fetch(_entry, _pin, _slot)
 {
+    if (!vs_lobby_wp_has_slot(_slot)) return;
+    var why = vs_live_block_reason();
+    if (why != "") { vs_lobby_dl_fail(why); return; }
     var p = string_split(_pin, ":");
-    var diffs = ["OPENING", "MIDDLE", "FINALE", "ENCORE", "PRELUDE"];
+    var diffs = vs_lobby_wp_difficulties();
     if (!vs_live_fetch(p[0], vs_online_queue_chart_id(_entry), diffs[_slot], p[1], "wp", _pin, vs_live_wp_fetch_done))
     {
-        vs_lobby_dl_fail("Another Play Once session is open.");
+        vs_lobby_dl_fail("Another Download Play session is open.");
         return;
     }
     var popup = vs_lobby_dl_st();
@@ -312,7 +368,7 @@ function vs_live_wp_fetch(_entry, _pin, _slot)
     popup.ask = false;
     popup.wait = false;
     popup.chartId = vs_lobby_queued_chart_id();
-    vs_lobby_dl_seed_popup("Preparing Play Once", vs_chartmeta_label(popup.chartId) + " / " + diffs[_slot]);
+    vs_lobby_dl_seed_popup("Preparing Download Play", vs_chartmeta_label(popup.chartId) + " / " + diffs[_slot]);
     send_packet(SendPlayerInfoPacket);
 }
 
@@ -326,8 +382,7 @@ function vs_live_wp_fetch_done(_run, _why)
     }
     if (_why != "") { vs_lobby_dl_fail(_why); return; }
     vs_lobby_dl_close();
-    vs_lobby_dl_reready();
-    send_packet(SendPlayerInfoPacket);
+    if (!vs_lobby_dl_reready()) send_packet(SendPlayerInfoPacket);
     vs_lobby_refresh_ui();
 }
 
@@ -341,5 +396,6 @@ function vs_live_wp_cancel(_ready = false)
 function vs_live_wp_reset()
 {
     vs_live_wp_cancel(true);
-    global.vs_live_wp = { lookup: undefined, pin: "", slot: -1, info: undefined, localOK: false, checking: false, readyAfterInstall: false };
+    global.vs_live_wp = { lookup: undefined, pin: "", slot: -1, info: undefined, localOK: false,
+        checking: false, error: "", readyAfterInstall: false, autoReady: false, hostFetchPin: "" };
 }
