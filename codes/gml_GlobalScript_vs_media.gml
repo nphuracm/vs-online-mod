@@ -8,7 +8,7 @@
 // sprite_add / audio_create_stream run the frame after the file is on disk.
 //
 // Runtime sprite/stream handles are capped (LRU) and purged on browser close.
-// Timeouts use a gen queue (same pattern as vs_http_to / vs_dl_to) so a
+// Timeouts use a gen queue (same pattern as vs_dl_to) so a
 // stale timer cannot abort a newer download.
 // ============================================================================
 
@@ -60,7 +60,9 @@ function vs_media_init()
 
 function vs_media_jk_cap()
 {
-    return 48;
+    // A course rail can show five 12-stage cards, including clipped edges.
+    // Keep that visible set resident instead of reloading its own jackets.
+    return instance_exists(vs_course_browser) ? 60 : 48;
 }
 
 function vs_media_pv_cap()

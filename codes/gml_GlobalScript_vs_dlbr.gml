@@ -933,6 +933,7 @@ function vs_dlbr_step()
 {
     vs_media_poll();
     started++;
+    if (vs_song_preflight_busy()) return;
     if (backup_count > 0 && !updating)
     {
         if (keyboard_check_pressed(vk_escape) || keyboard_check_pressed(vk_enter) || input_check_pressed(4) || input_check_pressed(5))
@@ -1343,6 +1344,7 @@ function vs_dlbr_draw_dl_popup()
 
 function vs_dlbr_on_close()
 {
+    vs_song_preflight_close(song_preflight);
     vs_dlbr_session_bump();
     vs_dlbr_drop_pending();
     vs_media_cancel();
@@ -2078,22 +2080,7 @@ function vs_dlbr_detail_act(_id)
             vs_dlbr_set_status(why);
             return;
         }
-        var row = vs_dlbr_detail_row();
-        var ch = vs_dlbr_active_chart();
-        if (row != undefined && is_struct(ch) && !global.vs_dlbr_from_lobby)
-        {
-            var diff = string_upper(vs_online_diff_api(ch.difficulty));
-            if (vs_live_fetch(row.id, row.chartId, diff, detail.liveRevision, "menu", id, vs_dlbr_live_done))
-            {
-                vs_media_stop_preview();
-                vs_dlbr_close_detail();
-            }
-            else
-            {
-                vs_dlbr_close_detail();
-                vs_dlbr_set_status("Another Download Play session is open.");
-            }
-        }
+        vs_dlbr_open_live_preflight(vs_dlbr_detail_row());
         return;
     }
     if (_id == "auto")
@@ -2118,6 +2105,80 @@ function vs_dlbr_detail_act(_id)
     }
 }
 
+function vs_dlbr_open_live_preflight(_row)
+{
+    if (_row == undefined) return;
+    var slots = vs_live_confirm_slots(detail, 5);
+    if (array_length(slots) == 0) return;
+    var row = vs_live_confirm_song(detail, getGenericSong(-1), slots);
+    var slot = vs_live_difficulty_slot(detail_diff);
+    var job = { browser: id, seq: detail_seq, sid: _row.id, cid: _row.chartId, revision: detail.liveRevision };
+    vs_song_preflight_open(method(job, vs_dlbr_begin_live), row, slot, _row.id);
+    vs_dlbr_request_live_bests(song_preflight, job.cid, detail.charts);
+}
+
+function vs_dlbr_request_live_bests(_menu, _cid, _charts)
+{
+    if (_cid == "" || !vs_online_is_account()) return;
+    var chart_key = "community/" + _cid;
+    var hashes = array_create(5, "");
+    var jobs = [];
+    for (var i = 0; i < array_length(_charts); i++)
+    {
+        var chart = _charts[i];
+        if (!is_struct(chart)) continue;
+        var diff = vs_online_diff_api(struct_get_fallback(chart, "difficulty", ""));
+        var slot = vs_live_difficulty_slot(diff);
+        if (slot < 0 || !array_contains(_menu.song.allowed_difficulties, slot) || hashes[slot] != "") continue;
+        var sha = string_lower(string_trim(string(struct_get_fallback(chart, "sha1", ""))));
+        if (string_length(sha) != 40) continue;
+        hashes[slot] = sha;
+        array_push(jobs, { chart_id: chart_key, diff: diff, sha1: sha });
+    }
+    if (array_length(jobs) == 0) return;
+    // Bind the request to this menu and account. A response from an older
+    // menu cannot fill the next song's difficulty rows.
+    var lookup = { menu: _menu, chart_key: chart_key, hashes: hashes,
+        player: vs_online_player_id(), server: vs_online_server_url() };
+    vs_online_lookup_my_chart_scores(jobs, method(lookup, vs_dlbr_live_bests_ready), true);
+}
+
+function vs_dlbr_live_bests_ready(_ok, _data, _status)
+{
+    if (!_ok || !instance_exists(menu) || !vs_online_is_account() || player != vs_online_player_id()
+        || server != vs_online_server_url() || !is_struct(_data)) return;
+    var items = struct_get_fallback(_data, "items", undefined);
+    if (!is_array(items)) return;
+    var bests = array_create(5, undefined);
+    for (var i = 0; i < array_length(items); i++)
+    {
+        var entry = items[i];
+        if (!is_struct(entry) || !struct_get_fallback(entry, "found", false)
+            || struct_get_fallback(entry, "chartId", "") != chart_key) continue;
+        var slot = vs_live_difficulty_slot(struct_get_fallback(entry, "difficulty", ""));
+        if (slot < 0 || hashes[slot] == "" || struct_get_fallback(entry, "sha1", "") != hashes[slot]) continue;
+        var points = vs_http_num(struct_get_fallback(entry, "score", undefined), -1);
+        if (points >= 0) bests[slot] = points;
+    }
+    menu.preflight_bests = bests;
+}
+
+function vs_dlbr_begin_live(_difficulty)
+{
+    var job = self;
+    if (!instance_exists(job.browser)) return;
+    with (job.browser)
+    {
+        if (!vs_dlbr_detail_alive(job.seq, undefined) || global.vs_dlbr_from_lobby) return;
+        var why = vs_live_block_reason();
+        var diff = string_upper(vs_online_diff_api(_difficulty));
+        if (why == "" && vs_live_fetch(job.sid, job.cid, diff, job.revision, "menu", id, vs_dlbr_live_done))
+            vs_media_stop_preview();
+        else vs_dlbr_set_status(why == "" ? "Another Download Play session is open." : why);
+        vs_dlbr_close_detail();
+    }
+}
+
 function vs_dlbr_live_done(_run, _why)
 {
     var browser = _run.context;
@@ -2129,7 +2190,13 @@ function vs_dlbr_live_done(_run, _why)
     with (browser)
     {
         if (_why != "") { vs_dlbr_set_status(_why); return; }
-        if (vs_live_start(_run, { clear_room: room })) instance_destroy();
+        if (vs_live_start(_run, { clear_room: room }))
+        {
+            ini_open(global.profile_file);
+            global.boost_mode = ini_read_real("profile", "boost_mode", 0);
+            ini_close();
+            instance_destroy();
+        }
         else
         {
             var why = vs_live_block_reason();

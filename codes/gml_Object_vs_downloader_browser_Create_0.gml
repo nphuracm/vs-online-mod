@@ -54,4 +54,5 @@ detail_diff_i = 0;
 detail_stats = undefined;
 detail_me = undefined;
 live_offer = undefined;
+song_preflight = undefined;
 do_destroy = function() { };

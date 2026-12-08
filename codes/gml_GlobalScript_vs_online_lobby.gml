@@ -705,7 +705,7 @@ function vs_lobby_queue_confirm_song()
     if (array_length(slots) == 0) return undefined;
     var row = struct_copy(song);
     row.allowed_difficulties = slots;
-    row.vs_wp_difficulty_menu = true;
+    row.vs_confirm_slot_count = 4;
     row.has_encore = array_contains(slots, 3) ? "1.0" : false;
     return { song: row, difficulty: array_contains(slots, slot) ? slot : slots[0] };
 }
@@ -1171,8 +1171,8 @@ function vs_confirm_diff_unlocked(_song, _selected, _difficulties, _bypass)
 }
 
 // Collapse duplicate Autoplay rows from stacked mods (BugFix + this one).
-// Add one in Worldcross if nobody else already did.
-function vs_lobby_confirm_ensure_autoplay()
+// Add one in Worldcross or solo Download Play if no other mod provides it.
+function vs_lobby_confirm_ensure_autoplay(_force = false)
 {
     if (!variable_instance_exists(id, "options")) return;
     var opts = variable_instance_get(id, "options");
@@ -1208,10 +1208,11 @@ function vs_lobby_confirm_ensure_autoplay()
             }
         }
     }
-    if (keep < 0 && variable_global_exists("multiplayerLobby") && global.multiplayerLobby)
+    if (keep < 0 && (_force || variable_global_exists("multiplayerLobby") && global.multiplayerLobby))
     {
         array_push(opts, { name: "Autoplay", type: 0, choices: ["OFF", "ON"], prop: [global, "op_autoplay"], key: ["system", "config", "autoplay", 0] });
     }
+    options = opts;
 }
 
 function vs_lobby_has_queued_song()

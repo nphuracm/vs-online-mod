@@ -239,8 +239,9 @@ function vs_online_get_my_chart_score(_chartId, _difficulty, _sha1, _on_done)
     vs_online_get_json(url, true, _on_done);
 }
 
-// Batch PB lookup for startup sync (POST /charts/scores/me/lookup).
-function vs_online_lookup_my_chart_scores(_jobs, _on_done)
+// Batch PB lookup (POST /charts/scores/me/lookup). Catalog difficulties
+// never depend on whether the last game was a Shatter chart.
+function vs_online_lookup_my_chart_scores(_jobs, _on_done, _catalog_diffs = false)
 {
     if (!vs_online_is_account())
     {
@@ -255,7 +256,8 @@ function vs_online_lookup_my_chart_scores(_jobs, _on_done)
         array_push(items,
         {
             chartId: j.chart_id,
-            difficulty: string_starts_with(j.chart_id,"stock/") ? vs_online_diff_api(j.diff) : vs_online_diff_submit(j.diff),
+            difficulty: (_catalog_diffs || string_starts_with(j.chart_id, "stock/"))
+                ? vs_online_diff_api(j.diff) : vs_online_diff_submit(j.diff),
             sha1: j.sha1
         });
         i++;
@@ -314,10 +316,8 @@ function vs_http_q_init()
     if (!variable_global_exists("vs_http_q")) global.vs_http_q = [];
     if (!variable_global_exists("vs_http_busy")) global.vs_http_busy = false;
     if (!variable_global_exists("vs_http_cur")) global.vs_http_cur = undefined;
-    if (!variable_global_exists("vs_http_gen")) global.vs_http_gen = 0;
-    if (!variable_global_exists("vs_http_to")) global.vs_http_to = [];
     if (!variable_global_exists("vs_http_deferred")) global.vs_http_deferred = [];
-    if (!variable_global_exists("vs_http_hold")) global.vs_http_hold = false;
+    if (!variable_global_exists("vs_http_hold_until")) global.vs_http_hold_until = 0;
     if (!variable_global_exists("vs_http_held")) global.vs_http_held = undefined;
     if (!variable_global_exists("vs_token_refresh_busy")) global.vs_token_refresh_busy = false;
     if (!variable_global_exists("vs_token_refresh_backoff")) global.vs_token_refresh_backoff = 0;
@@ -424,21 +424,6 @@ function vs_http_file_here(_rel)
     return file_exists(vs_songstore_install_path(_rel));
 }
 
-function vs_http_timeout_ms()
-{
-    vs_http_q_init();
-    var job = global.vs_http_cur;
-    if (job != undefined && variable_struct_exists(job, "failed") && job.failed)
-    {
-        return 0;
-    }
-    if (job != undefined && variable_struct_exists(job, "timeout"))
-    {
-        return vs_http_resolve_timeout(job.timeout);
-    }
-    return vs_http_default_timeout();
-}
-
 // Fire an HTTP request. _on_done(ok, bodyOrJson, httpStatus).
 // Jobs are serialized (one in flight) so callbacks cannot clobber each other.
 function vs_http_request(_url, _method, _headers, _body, _on_done)
@@ -446,7 +431,9 @@ function vs_http_request(_url, _method, _headers, _body, _on_done)
     vs_http_request_ex(_url, _method, _headers, _body, _on_done, false, "", "");
 }
 
-function vs_http_request_ex(_url, _method, _headers, _body, _on_done, _json, _after, _email, _timeout)
+// _wanted is for read-only UI jobs. Dropped jobs do not call on_done.
+// These callers handle 429 in their own UI instead of pausing the shared queue.
+function vs_http_request_ex(_url, _method, _headers, _body, _on_done, _json, _after, _email, _timeout, _wanted = undefined)
 {
     vs_http_q_init();
     var to = vs_http_resolve_timeout(_timeout);
@@ -466,8 +453,14 @@ function vs_http_request_ex(_url, _method, _headers, _body, _on_done, _json, _af
         email: (_email == undefined) ? "" : _email,
         timeout: to,
         rid: -1,
-        hdr: undefined
+        hdr: undefined,
+        wanted: _wanted
     };
+    if (_wanted != undefined)
+    {
+        global.vs_http_q = vs_http_prune_obsolete(global.vs_http_q);
+        global.vs_http_deferred = vs_http_prune_obsolete(global.vs_http_deferred);
+    }
     if (vs_http_should_defer_for_device(job))
         array_push(global.vs_http_deferred, job);
     else
@@ -692,24 +685,44 @@ function vs_http_retry_ms(_text)
     return 60000;
 }
 
-function vs_http_on_held()
+function vs_http_prune_obsolete(_queue)
 {
-    vs_http_q_init();
-    global.vs_http_hold = false;
-    if (global.vs_http_held != undefined)
+    for (var i = array_length(_queue) - 1; i >= 0; --i)
     {
+        var wanted = struct_get_fallback(_queue[i], "wanted", undefined);
+        if (wanted != undefined && !wanted()) array_delete(_queue, i, 1);
+    }
+    return _queue;
+}
+
+// Run from the persistent network controller, not a room-owned timer. The
+// active request owns its deadline; timeout callbacks cannot run out of order.
+function vs_http_tick()
+{
+    if (!variable_global_exists("vs_http_cur")) return;
+    if (global.vs_http_hold_until > 0 && current_time >= global.vs_http_hold_until)
+    {
+        global.vs_http_hold_until = 0;
         array_insert(global.vs_http_q, 0, global.vs_http_held);
         global.vs_http_held = undefined;
     }
-    vs_http_pump();
+    var job = global.vs_http_cur;
+    if (job != undefined && current_time >= job.deadline)
+    {
+        show_debug_message("VS Online: HTTP timeout " + string(job.method) + " " + string(job.url));
+        vs_http_complete(job, false, "", -1);
+    }
+    else if (job == undefined && !vs_auth_device_flow_active() && global.vs_http_hold_until == 0 && array_length(global.vs_http_q) > 0)
+        vs_http_pump();
 }
 
 function vs_http_pump()
 {
     vs_http_q_init();
     if (global.vs_http_busy) return;
+    global.vs_http_q = vs_http_prune_obsolete(global.vs_http_q);
     vs_http_prioritize_oauth();
-    if (global.vs_http_hold)
+    if (global.vs_http_hold_until > 0)
     {
         // Score sync 429 backoff must not block OAuth device login/poll.
         if (array_length(global.vs_http_q) == 0 || !vs_http_job_is_oauth(global.vs_http_q[0]))
@@ -728,24 +741,11 @@ function vs_http_pump()
     global.vs_http_busy = true;
     global.vs_http_cur = global.vs_http_q[0];
     array_delete(global.vs_http_q, 0, 1);
-    vs_http_start_current();
     var job = global.vs_http_cur;
-    if (job == undefined) return;
+    job.deadline = current_time + job.timeout;
+    vs_http_start_current();
     if (variable_struct_exists(job, "failed") && job.failed)
-    {
         vs_http_complete(job, false, "", -1);
-        return;
-    }
-    if (!variable_global_exists("vs_http_gen"))
-    {
-        global.vs_http_gen = 0;
-        global.vs_http_to = [];
-    }
-    global.vs_http_gen += 1;
-    job.gen = global.vs_http_gen;
-    array_push(global.vs_http_to, job.gen);
-    var frames = max(1, round(vs_http_timeout_ms() * 60 / 1000));
-    call_later(frames, time_source_units_frames, vs_http_on_timeout);
 }
 
 function vs_http_start_current()
@@ -785,19 +785,6 @@ function vs_http_start_current()
     }
     job.failed = false;
     show_debug_message("VS Online: HTTP start " + string(job.method) + " " + string(job.url) + " rid=" + string(job.rid));
-}
-
-function vs_http_on_timeout()
-{
-    vs_http_q_init();
-    if (!variable_global_exists("vs_http_to") || array_length(global.vs_http_to) == 0) return;
-    var g = global.vs_http_to[0];
-    array_delete(global.vs_http_to, 0, 1);
-    var job = global.vs_http_cur;
-    if (job == undefined) return;
-    if (!variable_struct_exists(job, "gen") || job.gen != g) return;
-    show_debug_message("VS Online: HTTP timeout " + string(job.method) + " " + string(job.url));
-    vs_http_complete(job, false, "", -1);
 }
 
 // GameMaker HTTP async:
@@ -891,17 +878,17 @@ function vs_http_complete(_job, _ok, _text, _status)
         _job.hdr = undefined;
     }
     var st = vs_http_num(_status, -1);
-    if (!_ok && st == 429 && _job.retries < 1)
+    if (!_ok && st == 429 && _job.retries < 1 && global.vs_http_held == undefined &&
+        struct_get_fallback(_job, "wanted", undefined) == undefined)
     {
         _job.retries += 1;
         var waitMs = vs_http_retry_ms(_text);
-        var frames = max(1, round(waitMs * 60 / 1000));
         show_debug_message("VS Online: HTTP 429 backoff ms=" + string(waitMs) + " " + string(_job.method) + " " + string(_job.url));
         global.vs_http_busy = false;
         global.vs_http_cur = undefined;
-        global.vs_http_hold = true;
+        global.vs_http_hold_until = current_time + waitMs;
         global.vs_http_held = _job;
-        call_later(frames, time_source_units_frames, vs_http_on_held);
+        vs_http_pump();
         return;
     }
     if (!_ok && st == 401 && _job.authed && _job.retries < 1 && !vs_http_job_is_refresh(_job))

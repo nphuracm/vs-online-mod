@@ -124,8 +124,7 @@ function csm_chart_clear_source()
 function CsmDiskChartSource(_root) constructor
 {
     kind = "disk";
-    root = is_string(_root) ? string_replace_all(_root, "\\", "/") : "";
-    if (root != "" && !string_ends_with(root, "/")) root += "/";
+    root = is_string(_root) ? vs_songstore_dir_prefix(_root) : "";
 
     static full_path = function(_name)
     {

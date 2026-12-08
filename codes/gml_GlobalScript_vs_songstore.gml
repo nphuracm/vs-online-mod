@@ -6,9 +6,9 @@
 //   - vs_songstore_diff        sha1-diff the server files[] against local
 //   - vs_songstore_download_file  download one file (http_get_file)
 //
-// Charts go in working_directory + Custom Songs/<id>/. GML cannot write
-// program_directory while the sandbox is on; relative / working_directory
-// writes land in the save area. info.json is written last.
+// Charts go in the GameMaker save area under Custom Songs/<id>/.
+// Keep the runner's native absolute path prefix with the sandbox enabled.
+// info.json is written last.
 // ============================================================================
 
 function vs_songstore_root()
@@ -16,20 +16,19 @@ function vs_songstore_root()
     return "Custom Songs/";
 }
 
-function vs_songstore_install_path(_rel)
+function vs_songstore_dir_prefix(_path)
 {
-    var r = string_replace_all(string(_rel), "\\", "/");
-    if (string_starts_with(r, "/") || string_copy(r, 2, 2) == ":/") return r;
-    var p = working_directory;
-    if (p == undefined || p == "") return r;
-    p = string_replace_all(string(p), "\\", "/");
-    if (p != "" && string_char_at(p, string_length(p)) != "/") p += "/";
-    return p + r;
+    if (_path == undefined || _path == "") return "";
+    var p = string(_path);
+    return string_ends_with(p, "/") || string_ends_with(p, "\\") ? p : p + "/";
 }
 
-function vs_songstore_win_path(_p)
+function vs_songstore_install_path(_rel)
 {
-    return string_replace_all(string(_p), "/", "\\");
+    var r = string(_rel);
+    var check = string_replace_all(r, "\\", "/");
+    if (string_starts_with(check, "/") || string_copy(check, 2, 2) == ":/") return r;
+    return vs_songstore_dir_prefix(working_directory) + r;
 }
 
 function vs_songstore_same_dir(_a, _b)
@@ -43,11 +42,13 @@ function vs_songstore_same_dir(_a, _b)
 
 function vs_songstore_save_dir()
 {
+    // On Windows, C:/... and C:\... refer to the same file, but the
+    // sandbox checks the native save-directory prefix before resolving it.
+    var save = vs_songstore_dir_prefix(game_save_id);
+    if (save != "") return save;
     var la = environment_get_variable("LOCALAPPDATA");
     if (la == undefined || la == "") return "";
-    la = string_replace_all(string(la), "\\", "/");
-    if (la != "" && string_char_at(la, string_length(la)) != "/") la += "/";
-    return la + "VIVIDSTASIS/";
+    return vs_songstore_dir_prefix(la) + "VIVIDSTASIS/";
 }
 
 function vs_songstore_tmp_abs(_tmp)
@@ -81,8 +82,8 @@ function vs_songstore_tmp_src(_tmp)
 
 function vs_songstore_parent(_path)
 {
-    var p = string_replace_all(string(_path), "\\", "/");
-    var cut = string_last_pos("/", p);
+    var p = string(_path);
+    var cut = max(string_last_pos("/", p), string_last_pos("\\", p));
     if (cut <= 0) return "";
     return string_copy(p, 1, cut);
 }
@@ -94,9 +95,8 @@ function vs_songstore_clear_save_songs()
 function vs_songstore_destroy_dir(_dir)
 {
     if (_dir == undefined || _dir == "") return;
-    var d = string_replace_all(string(_dir), "\\", "/");
-    if (d != "" && string_char_at(d, string_length(d)) != "/") d += "/";
-    if (d == "" || d == "/" || !directory_exists(d)) return;
+    var d = vs_songstore_dir_prefix(_dir);
+    if (d == "" || d == "/" || d == "\\" || !directory_exists(d)) return;
     var files = vs_songstore_list_names(d, false);
     var i = 0;
     repeat (array_length(files))
@@ -163,9 +163,9 @@ function vs_songstore_has_chart(_chartId)
 
 function vs_songstore_ensure_dir(_dir)
 {
-    var d = string_replace_all(string(_dir), "\\", "/");
+    var d = string(_dir);
     if (d == "" || directory_exists(d)) return;
-    if (string_ends_with(d, "/")) d = string_delete(d, string_length(d), 1);
+    if (string_ends_with(d, "/") || string_ends_with(d, "\\")) d = string_delete(d, string_length(d), 1);
     if (d == "" || string_ends_with(d, ":") || directory_exists(d)) return;
     var parent = vs_songstore_parent(d);
     if (parent != "" && !directory_exists(parent)) vs_songstore_ensure_dir(parent);
@@ -817,7 +817,11 @@ function vs_songstore_dl_commit(_ok)
             dest = file_exists(dest) ? dest : put;
         }
         _ok = file_exists(dest) || file_exists(vs_songstore_install_path(st.localPath));
-        if (!_ok) vs_songstore_set_err("could not write " + vs_songstore_install_path(st.localPath));
+        if (!_ok)
+        {
+            vs_songstore_set_err("could not write " + vs_songstore_basename(st.localPath));
+            vs_songstore_log("destination: " + vs_songstore_install_path(st.localPath));
+        }
         else vs_songstore_log("wrote " + vs_songstore_install_path(st.localPath));
     }
     else if (src != "")
@@ -886,7 +890,8 @@ function vs_songstore_dl_on_place()
     st.placeTries += 1;
     if (st.placeTries >= 45)
     {
-        vs_songstore_set_err("could not write " + vs_songstore_install_path(st.localPath));
+        vs_songstore_set_err("downloaded file missing: " + vs_songstore_basename(st.localPath));
+        vs_songstore_log("temporary file not found: " + st.tmpPath + " for " + st.localPath);
         vs_songstore_dl_finish(false);
         return;
     }

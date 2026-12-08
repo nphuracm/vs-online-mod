@@ -146,40 +146,7 @@ function vs_live_wp_local_match(_info, _entry)
     if (!is_struct(song) || vs_stock_row(song)) return false;
     var dir = vs_online_song_load_dir(song);
     if (dir == "") return false;
-    var expected = {};
-    for (var i = 0; i < array_length(_info.files); ++i)
-    {
-        var f = _info.files[i];
-        var rel = vs_songstore_safe_relpath(f.name);
-        if (rel == "") return false;
-        if (vs_songstore_skip_file(rel)) continue;
-        var full = dir + rel;
-        if (!file_exists(full) || string_lower(sha1_file(full)) != f.sha1) return false;
-        variable_struct_set(expected, string_lower(rel), true);
-    }
-    // Extra local files can change a chart, even if every server file matches.
-    // Compare the directory tree without assuming which extensions affect play.
-    return array_length(_info.charts) > 0 && vs_live_wp_no_extra_files(dir, expected);
-}
-
-function vs_live_wp_no_extra_files(_dir, _expected)
-{
-    var dirs = [""];
-    var visited = 0;
-    for (var i = 0; i < array_length(dirs); ++i)
-    {
-        var rel = dirs[i];
-        var kids = vs_songstore_list_names(_dir + rel, true);
-        for (var j = 0; j < array_length(kids); j++)
-        {
-            var leaf = rel + kids[j];
-            if (++visited > 4096 || string_length(leaf) > 512) return false;
-            var full = _dir + leaf;
-            if (directory_exists(full)) array_push(dirs, leaf + "/");
-            else if (file_exists(full) && !vs_songstore_skip_file(leaf) && !struct_exists(_expected, string_lower(leaf))) return false;
-        }
-    }
-    return true;
+    return array_length(_info.charts) > 0 && vs_local_manifest_matches(dir, _info.files);
 }
 
 function vs_live_wp_sync()
@@ -259,15 +226,7 @@ function vs_live_wp_detail(_ok, _data, _status)
 
 function vs_live_wp_slots(_info)
 {
-    var slots = [];
-    if (!is_struct(_info) || !is_array(struct_get_fallback(_info, "charts", undefined))) return slots;
-    for (var i = 0; i < array_length(_info.charts); i++)
-    {
-        var slot = vs_lobby_wp_slot(_info.charts[i].difficulty);
-        if (slot >= 0 && !array_contains(slots, slot)) array_push(slots, slot);
-    }
-    array_sort(slots, true);
-    return slots;
+    return vs_live_confirm_slots(_info, 4);
 }
 
 function vs_live_wp_choice(_entry)
@@ -279,31 +238,7 @@ function vs_live_wp_choice(_entry)
     if (array_length(slots) == 0) return undefined;
     var shown = vs_lobby_queue_display_song(_entry);
     var row = is_struct(shown) && !struct_exists(shown, "is_missing") ? struct_copy(shown) : getGenericSong(-1);
-    row.name = vs_utf8_fix_string(info.name);
-    row.formatted_name = vs_utf8_fix_string(info.formattedName);
-    row.artist = vs_utf8_fix_string(info.artist);
-    row.has_encore = array_contains(slots, 3) ? "1.0" : false;
-    var enc = struct_get_fallback(info, "encData", undefined);
-    if (is_struct(enc))
-    {
-        row.enc_data = struct_copy(struct_get_fallback(row, "enc_data", {}));
-        row.enc_data.hide_backstage = struct_get_fallback(enc, "hideBackstage", false);
-        var encName = vs_utf8_fix_string(struct_get_fallback(enc, "name", ""));
-        if (encName != "") row.enc_data.name = encName;
-    }
-    row.vs_wp_difficulty_menu = true;
-    row.allowed_difficulties = slots;
-    for (var i = 0; i < array_length(info.charts); i++)
-    {
-        var ch = info.charts[i];
-        var slot = vs_lobby_wp_slot(ch.difficulty);
-        if (slot < 0) continue;
-        var key = string(slot + 1);
-        variable_struct_set(row, "difficulty_display_" + key, string(ch.difficultyDisplay));
-        variable_struct_set(row, "difficulty_constant_" + key, ch.difficultyConstant);
-        variable_struct_set(row, "note_designer_" + key, vs_utf8_fix_string(ch.noteDesigner));
-    }
-    return { song: row, difficulty: array_contains(slots, st.slot) ? st.slot : slots[0] };
+    return { song: vs_live_confirm_song(info, row, slots), difficulty: array_contains(slots, st.slot) ? st.slot : slots[0] };
 }
 
 function vs_live_wp_can_fetch()

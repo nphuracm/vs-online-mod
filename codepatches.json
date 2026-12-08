@@ -1047,7 +1047,7 @@
     {
         "Entry": "gml_Object_o_songselect_newconfirm_Create_0",
         "Find": "var max_d = has_encore ? 4 : 3;",
-        "Value": "if (global.multiplayerLobby && !struct_exists(song, \"vs_wp_difficulty_menu\")) has_encore = vs_lobby_song_has_diff(song, 3);var max_d = (struct_exists(song, \"vs_wp_difficulty_menu\") || has_encore) ? 4 : 3;",
+        "Value": "var catalog_slots = struct_get_fallback(song, \"vs_confirm_slot_count\", 0);\n        if (global.multiplayerLobby && catalog_slots == 0) has_encore = vs_lobby_song_has_diff(song, 3);\n        var max_d = catalog_slots > 0 ? catalog_slots : (has_encore ? 4 : 3);",
         "Type": 0
     },
     {
@@ -1073,7 +1073,7 @@
     {
         "Entry": "gml_Object_o_songselect_newconfirm_Create_0",
         "Find": "selected_difficulty = clamp(selected_difficulty, 0, array_length(difficulties) - 1);",
-        "Value": "if (struct_exists(song, \"vs_wp_difficulty_menu\")) selected_difficulty = max(0, array_get_index(difficulties, selected_difficulty)); else selected_difficulty = clamp(selected_difficulty, 0, array_length(difficulties) - 1);",
+        "Value": "if (catalog_slots > 0) selected_difficulty = max(0, array_get_index(difficulties, selected_difficulty)); else selected_difficulty = clamp(selected_difficulty, 0, array_length(difficulties) - 1);",
         "Type": 1,
         "OnMiss": "Error"
     },
@@ -1092,10 +1092,39 @@
         "OnMiss": "Error"
     },
     {
+        "Entry": "gml_Object_o_songselect_newconfirm_Draw_64",
+        "Find": "    if (difficulty_panel_surf == undefined || !surface_exists(difficulty_panel_surf))\n    {\n        difficulty_panel_surf = surface_create(208, 75);\n    }",
+        "Value": "    var has_prelude = struct_get_fallback(song, \"vs_confirm_slot_count\", 0) == 5;\n    if (difficulty_panel_surf == undefined || !surface_exists(difficulty_panel_surf))\n    {\n        difficulty_panel_surf = surface_create(208, has_prelude ? 93 : 75);\n    }",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_songselect_newconfirm_Draw_64",
+        "Find": "    draw_sprite(sp_songselect_newconfirm_difficulties, index, 0, 0);\n    var diff_max = (song.has_encore && struct_get_fallback(song, \"show_encore\", true) && !betweenspace_mode) ? 4 : 3;\n    var diff_colours = [6680357, 13074689, 4921598, 16730805];",
+        "Value": "    if (has_prelude) vs_confirm_draw_prelude_frame(difficulty, index);\n    else draw_sprite(sp_songselect_newconfirm_difficulties, index, 0, 0);\n    var diff_max = has_prelude ? 5 : ((song.has_encore && struct_get_fallback(song, \"show_encore\", true) && !betweenspace_mode) ? 4 : 3);\n    var diff_colours = [6680357, 13074689, 4921598, 16730805, c_yellow];",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_songselect_newconfirm_Draw_64",
+        "Find": "    for (var i = 0; i < diff_max; i++)\n    {",
+        "Value": "    for (var i = 0; i < diff_max; i++)\n    {\n        if (variable_instance_exists(id, \"preflight_full\") && preflight_full && !array_contains(song.allowed_difficulties, i)) continue;",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_songselect_newconfirm_Draw_64",
+        "Find": "        var score_width = 0;",
+        "Value": "        var score_width = 0;\n        if (variable_instance_exists(id, \"preflight_full\") && preflight_full)\n        {\n            vs_song_preflight_draw_best(i);\n            continue;\n        }\n        if (song.song_id < 0) continue;",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
         "Entry": "gml_Object_o_songselect_newconfirm_Other_10",
         "Find": "if (diff_opt != undefined)",
-        "Value": "vs_lobby_confirm_ensure_autoplay();\nif (diff_opt != undefined)",
-        "Type": 1
+        "Value": "vs_lobby_confirm_ensure_autoplay(variable_instance_exists(id, \"preflight_full\") && preflight_full);\nif (diff_opt != undefined)",
+        "Type": 1,
+        "OnMiss": "Error"
     },
     {
         "Entry": "gml_Object_o_songselect_newconfirm_Step_0",
@@ -1742,14 +1771,8 @@
     },
     {
         "Entry": "gml_Object_o_2023results_Create_0",
-        "Find": "if (!global.op_autoplay)\n{\n    upload_chart_score(global.song_id_last, global.df_load, acc_score);",
-        "Value": "if (vs_online_is_custom()) vs_online_score_log(\"results enter idx=\" + string(global.song_id_last) + \" diff=\" + string(global.df_load) + \" pts=\" + string(acc_score) + \" \" + vs_online_score_play_flags());\nif (!global.op_autoplay)\n{\n    upload_chart_score(global.song_id_last, global.df_load, acc_score);",
-        "Type": 1
-    },
-    {
-        "Entry": "gml_Object_o_2023results_Create_0",
-        "Find": "    lastrecord.max_combo = max(lastrecord.max_combo, max_combo);\n}",
-        "Value": "    lastrecord.max_combo = max(lastrecord.max_combo, max_combo);\n}\nelse if (vs_online_is_custom()) vs_online_score_log(\"skip autoplay no upload_chart_score\");",
+        "Find": "    upload_chart_score(global.song_id_last, global.df_load, acc_score);",
+        "Value": "    if (vs_online_is_custom()) vs_online_score_log(\"results enter idx=\" + string(global.song_id_last) + \" diff=\" + string(global.df_load) + \" pts=\" + string(acc_score) + \" \" + vs_online_score_play_flags());\n    upload_chart_score(global.song_id_last, global.df_load, acc_score);",
         "Type": 1
     },
     {
@@ -1826,49 +1849,49 @@
     },
     {
         "Entry": "gml_Object_o_st_handle_Step_0",
-        "Value": "vs_live_tick();",
+        "Value": "vs_http_tick(); vs_live_tick(); vs_course_guard_run(); vs_course_outbox_tick();",
         "Type": 3,
         "OnMiss": "Error"
     },
     {
         "Entry": "gml_Object_obj_gameplayCamera_Step_0",
         "Find": "room_restart();",
-        "Value": "vs_live_mark_restart(); room_restart();",
+        "Value": "if (vs_course_active()) { vs_course_return(\"Run aborted: gameplay reset\"); exit; } vs_live_mark_restart(); room_restart();",
         "Type": 0,
         "OnMiss": "Error"
     },
     {
         "Entry": "gml_Object_cc_Step_1",
         "Find": "room_restart();",
-        "Value": "vs_live_mark_restart(); room_restart();",
+        "Value": "if (vs_course_retry()) exit; vs_live_mark_restart(); room_restart();",
         "Type": 0,
         "OnMiss": "Error"
     },
     {
         "Entry": "gml_Object_obj_controllersettings_Step_0",
         "Find": "room_restart();",
-        "Value": "vs_live_mark_restart(); room_restart();",
+        "Value": "if (vs_course_active()) { vs_course_return(\"Run aborted: controller change\"); exit; } vs_live_mark_restart(); room_restart();",
         "Type": 0,
         "OnMiss": "Error"
     },
     {
         "Entry": "gml_Object_obj_pausescreen_cursor_Step_0",
         "Find": "room_restart();",
-        "Value": "vs_live_mark_restart(); room_restart();",
+        "Value": "if (vs_course_retry()) exit; vs_live_mark_restart(); room_restart();",
         "Type": 0,
         "OnMiss": "Error"
     },
     {
         "Entry": "gml_Object_obj_pausescreen_Step_0",
         "Find": "room_restart();",
-        "Value": "vs_live_mark_restart(); room_restart();",
+        "Value": "if (vs_course_retry()) exit; vs_live_mark_restart(); room_restart();",
         "Type": 0,
         "OnMiss": "Error"
     },
     {
         "Entry": "gml_Object_o_2024pause_Step_0",
         "Find": "room_restart();",
-        "Value": "vs_live_mark_restart(); room_restart();",
+        "Value": "if (vs_course_retry()) exit; vs_live_mark_restart(); room_restart();",
         "Type": 0,
         "OnMiss": "Error"
     },
@@ -2007,6 +2030,222 @@
         "Entry": "gml_Object_obj_base_gimmick_Create_0",
         "Find": "if ((thismod.mi < 128) ? (global.mod_callbacks[thismod.mi] == undefined) : (extraModCallbacks[thismod.mi - 128] == undefined))\n        {\n            cc.CreateChartTween(start, duration, (thismod.p >= 0) ? proxies[thismod.p] : cc, ((thismod.p >= 0) ? \"\" : \"mod_\") + thismod.m, thismod.e, thismod.v1, thismod.v2);\n        }\n        else\n        {\n            cc.CreateChartCallback(start, (thismod.mi < 128) ? global.mod_callbacks[thismod.mi] : extraModCallbacks[thismod.mi - 128], duration, thismod.v1, thismod.v2, thismod.e);\n            if ((thismod.mi < 128) ? (global.mod_end_callbacks[thismod.mi] != undefined) : (extraModEndCallbacks[thismod.mi - 128] != undefined))\n            {\n                cc.CreateChartCallback(start + duration, (thismod.mi < 128) ? global.mod_end_callbacks[thismod.mi] : extraModEndCallbacks[thismod.mi - 128], duration, thismod.v1, thismod.v2, thismod.e);\n            }\n        }",
         "Value": "var vsGlobalMod = struct_get_fallback(thismod, \"ig\", thismod.mi < 128);\n        var vsModSlot = thismod.mi;\n        if (!vsGlobalMod && isChartSpecificMod(vsModSlot)) vsModSlot -= 128;\n        var vsModCallback = vsGlobalMod ? global.mod_callbacks[vsModSlot] : extraModCallbacks[vsModSlot];\n        var vsModEnd = vsGlobalMod ? global.mod_end_callbacks[vsModSlot] : extraModEndCallbacks[vsModSlot];\n        if (vsModCallback == undefined)\n        {\n            cc.CreateChartTween(start, duration, (thismod.p >= 0) ? proxies[thismod.p] : cc, ((thismod.p >= 0) ? \"\" : \"mod_\") + thismod.m, thismod.e, thismod.v1, thismod.v2);\n        }\n        else\n        {\n            cc.CreateChartCallback(start, vsModCallback, duration, thismod.v1, thismod.v2, thismod.e);\n            if (vsModEnd != undefined)\n            {\n                cc.CreateChartCallback(start + duration, vsModEnd, duration, thismod.v1, thismod.v2, thismod.e);\n            }\n        }",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_newmenu_main_Create_0",
+        "Find": "    unlock_text: \"Complete Chapter 2\",\n    unlock_check: 9\n});",
+        "ExternalFile": "course_home_button.gml",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_GlobalScript_handle_judgement",
+        "Value": "if (!vs_course_judge(arg0, arg2)) return;",
+        "Type": 2,
+        "Function": "handle_judgement",
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_GlobalScript_unlock_achievement",
+        "Value": "if (vs_course_active()) return;",
+        "Type": 2,
+        "Function": "unlock_achievement",
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_GlobalScript_unlock_profile_title",
+        "Value": "if (vs_course_active()) return;",
+        "Type": 2,
+        "Function": "unlock_profile_title",
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_GlobalScript_upload_score",
+        "Value": "if (vs_course_active()) return;",
+        "Type": 2,
+        "Function": "upload_chart_score",
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_GlobalScript_upload_score",
+        "Value": "if (vs_course_active()) return;",
+        "Type": 2,
+        "Function": "upload_score",
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_challengegauge_Create_0",
+        "Find": "process_judgement = function(arg0, arg1 = false)\n{",
+        "Value": "var courseRun = vs_course_run();\nif (courseRun != undefined)\n{\n    gauge = courseRun.hp / 100;\n    max_gauge = courseRun.course.gauge.maxLife / 100;\n}\nprocess_judgement = function(arg0, arg1 = false)\n{\n    var courseRun = vs_course_run();\n    if (courseRun != undefined && !struct_get_fallback(courseRun.course.gauge, \"classic\", false))\n    {\n        gauge = courseRun.hp / 100;\n        return;\n    }",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_challengegauge_Create_0",
+        "Find": "    gauge += gauge_change;",
+        "Value": "    gauge += gauge_change;\n    if (courseRun != undefined)\n    {\n        vs_course_update_hp(courseRun, gauge * 100);\n        gauge = courseRun.hp / 100;\n    }",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_cc_Create_0",
+        "Find": "global.notecount = notecount;",
+        "Value": "if (vs_course_active() && !vs_course_stage_loaded(notecount)) exit;\nglobal.notecount = notecount;",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_cc_Step_1",
+        "Find": "if (global.song_id_last == 135 && global.df_load == \"ENCORE\")",
+        "Value": "if (!vs_course_active() && global.song_id_last == 135 && global.df_load == \"ENCORE\")",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_cc_Step_1",
+        "Find": "var exitSongTimeMS =",
+        "Value": "var courseRun = vs_course_run();\nif (courseRun != undefined)\n{\n    if (courseRun.bad) { vs_course_return(\"Run aborted: invalid judgment stream\"); exit; }\n    // If the last note was fatal, the gauge Step owns the transition.\n    if (courseRun.failure > 0) exit;\n}\nvar exitSongTimeMS =",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_cc_Step_1",
+        "Find": "if (!done && currentms > exitSongTimeMS && can_end)\n{",
+        "Value": "if (!done && currentms > exitSongTimeMS && can_end)\n{\n    if (courseRun != undefined && !vs_course_finish_stage()) exit;",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_lifedepleted_Create_0",
+        "Find": "global.failed = true;",
+        "Value": "if (vs_course_active() && !vs_course_finish_stage()) exit;\nglobal.failed = true;",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_2024pause_Create_0",
+        "Find": "no_retry = (global.course_mode && global.current_course_index > 0)",
+        "Value": "no_retry = (!vs_course_active() && global.course_mode && global.current_course_index > 0)",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_2024pause_Draw_64",
+        "Type": 2,
+        "OnMiss": "Error",
+        "Value": "if (vs_course_active())\n{\n    draw_set_default();\n    draw_sprite_ext(sp_2024pause_bar, 0, 160, 89, barWidth, 1, 0, c_white, 1);\n    draw_set_alpha(menuHeight);\n    vs_course_rect(72, 80, 248, 98, c_black);\n    vs_course_rect(72, 80, 248, 98, c_white, true);\n    var labels = [\"Resume\", \"Restart Course\", \"Quit\"];\n    var positions = [82, 121, 220];\n    for (var i = 0; i < 3; i++)\n        if (i != 1 || !no_retry) vs_course_text(positions[i], 85, labels[i], cursor_pos == i ? c_yellow : c_white, i == 1 ? 94 : 38, 7);\n    draw_set_default();\n    exit;\n}"
+    },
+    {
+        "Entry": "gml_Object_o_2023results_Create_0",
+        "Find": "song_ended_early = (global.count_acrit",
+        "Value": "var customRun = vs_course_run();\nsong_ended_early = customRun != undefined ? (customRun.current.count < customRun.current.expected) : (global.count_acrit",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_2023results_Create_0",
+        "Find": "if (vs_live_room_run() != undefined) lastrecord = vs_live_results_record();",
+        "Value": "if (customRun != undefined) lastrecord = {};\nelse if (vs_live_room_run() != undefined) lastrecord = vs_live_results_record();",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_2023results_Create_0",
+        "Find": "acc_score = global.currentscore;",
+        "Value": "acc_score = customRun == undefined ? global.currentscore : customRun.current.points;",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_2023results_Create_0",
+        "Find": "if (!global.op_autoplay)",
+        "Value": "if (customRun == undefined && !global.op_autoplay)",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_2023results_Create_0",
+        "Find": "create_rating_array();",
+        "Value": "if (customRun == undefined) create_rating_array();",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_2023results_Create_0",
+        "Find": "if (global.selected_title == \"ultimatum1\" && global.song_id_last == 177)",
+        "Value": "if (customRun == undefined && global.selected_title == \"ultimatum1\" && global.song_id_last == 177)",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_2023results_Create_0",
+        "Find": "if (!global.failed)\n{\n    if (global.song_id_last == 199",
+        "Value": "if (customRun == undefined && !global.failed)\n{\n    if (global.song_id_last == 199",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_2023results_Create_0",
+        "Find": "if (global.in_soundscan)\n{\n    var arcade_mode",
+        "Value": "if (customRun != undefined)\n{\n    gauge_name = \"CUSTOM\";\n    gauge_hp = customRun.current.hp / 100;\n    gauge_max_hp = customRun.course.gauge.maxLife / 100;\n    points_unmulti = 0;\n    battery_unmulti = 0;\n    final_points = 0;\n    final_battery = 0;\n    points_multiplier = 1;\n    battery_multiplier = 1;\n}\nelse if (global.in_soundscan)\n{\n    var arcade_mode",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_2023results_Create_0",
+        "Find": "if (global.in_betweenspace && !global.op_autoplay)",
+        "Value": "if (customRun == undefined && global.in_betweenspace && !global.op_autoplay)",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_2023results_Create_0",
+        "Find": "if (global.song_shatter && !global.op_autoplay && !global.failed)",
+        "Value": "if (customRun == undefined && global.song_shatter && !global.op_autoplay && !global.failed)",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_2023results_Create_0",
+        "Find": "rating_diff = round(global.rscore) - round(global.rscore_last);",
+        "Value": "rating_diff = customRun == undefined ? round(global.rscore) - round(global.rscore_last) : 0;",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_2023results_Create_0",
+        "Find": "if (!global.is_apocalypse_course)\n    {\n        course_results.acc_highscore",
+        "Value": "if (customRun != undefined)\n    {\n        course_results.acc_score = customRun.terminal ? customRun.points : customRun.total;\n        course_results.song_name = customRun.terminal ? vs_course_outcome(customRun.failure, array_length(customRun.prepared)) : \"Course in progress\";\n    }\n    else if (!global.is_apocalypse_course)\n    {\n        course_results.acc_highscore",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_2023results_Create_0",
+        "Find": "if (global.boundary_shatter)\n{\n    switch (global.song_id_last)",
+        "Value": "if (customRun != undefined)\n{\n    if (customRun.terminal)\n    {\n        resultsindex = array_length(global.current_course_results);\n        event_user(1);\n    }\n    exit;\n}\nif (global.boundary_shatter)\n{\n    switch (global.song_id_last)",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_2023results_Step_0",
+        "Find": "gnum = get_score_grade(asc);",
+        "Value": "gnum = get_score_grade(asc);\nif (vs_course_active() && enabled && (input_check_pressed(4) || input_check_pressed(5)))\n{\n    enabled = false;\n    call_cancel(music_callback);\n    audio_stop_all();\n    vs_course_result_action(input_check_pressed(4), input_check_pressed(5));\n    exit;\n}",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_2023res_earningwindow_Draw_0",
+        "Find": "if (global.in_soundscan)",
+        "Value": "var courseRun = vs_course_run();\nif (courseRun != undefined)\n{\n    draw_set_halign(fa_left);\n    var status = courseRun.attempt == undefined ? \"Unranked\" : (courseRun.terminal ? courseRun.submission : \"Ranked attempt\");\n    vs_course_text(x + 5, y + 20, status, c_white, 80, 7);\n    draw_set_default();\n    exit;\n}\nif (global.in_soundscan)",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_2023res_scorewindow_Draw_0",
+        "Find": "draw_text_outlined(x + 85, y + 31, \"Record\",",
+        "Value": "if (vs_course_active())\n{\n    draw_set_halign(fa_left);\n    vs_course_text(x + 5, y + 32, o_2023results.showing_song_results ? \"Stage score\" : \"Course total\", c_white, 81);\n    draw_set_default();\n    exit;\n}\ndraw_text_outlined(x + 85, y + 31, \"Record\",",
         "Type": 1,
         "OnMiss": "Error"
     }

@@ -29,6 +29,7 @@ function vs_live_block_reason()
 
 function vs_live_current_song()
 {
+    if (vs_course_active()) return vs_course_song();
     var run = vs_live_room_run();
     return run == undefined ? global.song_list[global.song_id_last] : run.song;
 }
@@ -80,6 +81,59 @@ function vs_live_song_row(_data, _slot)
     variable_struct_set(row, "difficulty_constant_" + key, real(_data.difficultyConstant));
     variable_struct_set(row, "note_designer_" + key, vs_utf8_fix_string(_data.noteDesigner));
     return row;
+}
+
+function vs_live_difficulty_slot(_diff)
+{
+    return array_get_index(["OPENING", "MIDDLE", "FINALE", "ENCORE", "PRELUDE"], string_upper(vs_online_diff_api(_diff)));
+}
+
+function vs_live_confirm_slots(_info, _slot_count)
+{
+    var slots = [];
+    if (!is_struct(_info) || !is_array(struct_get_fallback(_info, "charts", undefined))) return slots;
+    for (var i = 0; i < array_length(_info.charts); i++)
+    {
+        var chart = _info.charts[i];
+        if (!is_struct(chart)) continue;
+        var slot = vs_live_difficulty_slot(struct_get_fallback(chart, "difficulty", ""));
+        if (slot >= 0 && slot < _slot_count && !array_contains(slots, slot)) array_push(slots, slot);
+    }
+    array_sort(slots, true);
+    return slots;
+}
+
+// Worldcross and solo Download Play both give the stock panel a song row.
+// The menu does not need the chart files or a song-list entry to display it.
+function vs_live_confirm_song(_info, _row, _slots)
+{
+    _row.name = vs_utf8_fix_string(struct_get_fallback(_info, "name", _row.name));
+    _row.formatted_name = vs_utf8_fix_string(struct_get_fallback(_info, "formattedName", _row.name));
+    _row.artist = vs_utf8_fix_string(struct_get_fallback(_info, "artist", _row.artist));
+    _row.jacket_artist = vs_utf8_fix_string(struct_get_fallback(_info, "jacketArtist", _row.jacket_artist));
+    _row.has_encore = array_contains(_slots, 3) ? "1.0" : false;
+    var enc = struct_get_fallback(_info, "encData", undefined);
+    if (is_struct(enc))
+    {
+        _row.enc_data = struct_copy(struct_get_fallback(_row, "enc_data", {}));
+        _row.enc_data.hide_backstage = struct_get_fallback(enc, "hideBackstage", false);
+        var enc_name = vs_utf8_fix_string(struct_get_fallback(enc, "name", ""));
+        if (enc_name != "") _row.enc_data.name = enc_name;
+    }
+    _row.vs_confirm_slot_count = array_contains(_slots, 4) ? 5 : 4;
+    _row.allowed_difficulties = _slots;
+    for (var i = 0; i < array_length(_info.charts); i++)
+    {
+        var chart = _info.charts[i];
+        if (!is_struct(chart)) continue;
+        var slot = vs_live_difficulty_slot(struct_get_fallback(chart, "difficulty", ""));
+        if (!array_contains(_slots, slot)) continue;
+        var key = string(slot + 1);
+        variable_struct_set(_row, "difficulty_display_" + key, string(struct_get_fallback(chart, "difficultyDisplay", "")));
+        variable_struct_set(_row, "difficulty_constant_" + key, struct_get_fallback(chart, "difficultyConstant", 0));
+        variable_struct_set(_row, "note_designer_" + key, vs_utf8_fix_string(struct_get_fallback(chart, "noteDesigner", "")));
+    }
+    return _row;
 }
 
 function vs_live_fetch(_id, _cid, _diff, _revision, _origin, _context, _done)

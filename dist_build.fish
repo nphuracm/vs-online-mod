@@ -94,6 +94,11 @@ function zip_mod_tree --inherit-variable scratch --argument-names tree folder ar
     end
 end
 
+if not python3 $mod_dir/tools/check_codes.py
+    echo 'dist_build: codes/ has a cross-file enum reference; see the message above' >&2
+    exit 1
+end
+
 make_mod_zip $mod_dir vs-online-mod VS-Online-Mod.zip $image_dll
 or exit 1
 if test -n "$cgm_dir"

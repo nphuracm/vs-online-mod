@@ -14,25 +14,18 @@
 
 function vs_csm_norm_dir(_p)
 {
-    var s = string_replace_all(string(_p), "\\", "/");
-    if (s != "" && string_char_at(s, string_length(s)) != "/") s += "/";
-    return s;
+    return vs_songstore_dir_prefix(_p);
 }
 
 function vs_csm_same_dir(_a, _b)
 {
-    var a = string_lower(vs_csm_norm_dir(_a));
-    var b = string_lower(vs_csm_norm_dir(_b));
-    return a != "/" && a == b;
+    return vs_songstore_same_dir(_a, _b);
 }
 
 function vs_csm_save_area()
 {
     var s = vs_songstore_save_dir();
-    if (s != undefined && s != "") return vs_csm_norm_dir(s);
-    try { s = game_save_id; } catch (_e) { s = ""; }
-    if (s == undefined || s == "") s = working_directory;
-    return vs_csm_norm_dir(s);
+    return s != "" ? s : vs_csm_norm_dir(working_directory);
 }
 
 function vs_csm_save_songs_root()
@@ -141,7 +134,7 @@ function vs_csm_song_roots()
 
 function vs_csm_rel_tail(_rel)
 {
-    var s = vs_csm_norm_dir(_rel);
+    var s = string_replace_all(vs_csm_norm_dir(_rel), "\\", "/");
     if (string_starts_with(string_lower(s), "custom songs/"))
         return string_copy(s, 14, string_length(s));
     return s;
