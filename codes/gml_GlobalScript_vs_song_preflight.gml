@@ -2,10 +2,15 @@
 // the song panels. Solo DLPlay supplies a catalog song row, like Worldcross.
 function vs_song_preflight_open(_begin, _song = undefined, _slot = 0, _jacket_key = "")
 {
+    song_preflight = vs_song_preflight_create(_begin, _song, _slot, _jacket_key);
+}
+
+function vs_song_preflight_create(_begin, _song = undefined, _slot = 0, _jacket_key = "", _cancel = undefined)
+{
     var full = _song != undefined;
     var settings = ["Note Sounds", "Top Display", "Scroll Speed", "Mirror Mode"];
     if (full) array_push(settings, "Boost Type");
-    song_preflight = instance_create_depth(2, 7, -10002, o_songselect_newconfirm, {
+    var menu = instance_create_depth(2, 7, -10002, o_songselect_newconfirm, {
         // As in stock Course Mode, use a stub to avoid song-list lookups.
         song: full ? _song : { difficulty_name: "", difficulty_number: "", note_designer: "", jacket_artist: "" },
         bypass_unlocks: true, selected_difficulty: _slot, show_difficulties: full,
@@ -14,7 +19,7 @@ function vs_song_preflight_open(_begin, _song = undefined, _slot = 0, _jacket_ke
         options_panel_x: full ? 210 : 320, image_alpha: full ? 0 : 1,
         preflight_full: full, preflight_jacket_key: _jacket_key
     });
-    with (song_preflight)
+    with (menu)
     {
         is_active = false;
         preflight_progress = 0;
@@ -35,10 +40,12 @@ function vs_song_preflight_open(_begin, _song = undefined, _slot = 0, _jacket_ke
         options_panel_height = 22 * (array_length(options) + (full ? 2 : 0)) + 13;
         options_panel_y = floor((180 - options_panel_height) / 2);
         begin_play = _begin;
+        cancel_play = _cancel;
         on_confirm = method(id, vs_song_preflight_confirm);
         on_cancel = method(id, vs_song_preflight_cancel);
     }
     play_se(sfx_songsel_select);
+    return menu;
 }
 
 function vs_song_preflight_busy()
@@ -47,7 +54,13 @@ function vs_song_preflight_busy()
     // Consume the Step that observes dismissal, so the same press cannot
     // reach both menus.
     if (!instance_exists(song_preflight)) song_preflight = undefined;
-    else with (song_preflight)
+    else vs_song_preflight_tick(song_preflight);
+    return true;
+}
+
+function vs_song_preflight_tick(_menu)
+{
+    with (_menu)
     {
         var step = min(delta_time, 50000) / 210000;
         preflight_progress = clamp(preflight_progress + (preflight_closing ? -step : step), 0, 1);
@@ -59,9 +72,13 @@ function vs_song_preflight_busy()
         }
         else options_panel_x = lerp(320, 209, preflight_eased);
         is_active = !preflight_closing && preflight_progress == 1;
-        if (preflight_closing && preflight_progress == 0) instance_destroy();
+        if (preflight_closing && preflight_progress == 0)
+        {
+            var cancelled = cancel_play;
+            vs_song_preflight_close(id);
+            if (cancelled != undefined) cancelled();
+        }
     }
-    return true;
 }
 
 function vs_song_preflight_update_jacket()

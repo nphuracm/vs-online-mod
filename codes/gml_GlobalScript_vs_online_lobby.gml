@@ -111,7 +111,7 @@ function vs_online_song_id_from_chart(_chart)
 
 function vs_lobby_bind_queue_song_id(_entry)
 {
-    if (!is_struct(_entry)) return false;
+    if (!is_struct(_entry) || vs_online_is_custom() && vs_blind_round(_entry) != "") return false;
     var sid = struct_get_fallback(_entry, "songId", -1);
     var song = vs_online_song_from_id(sid);
     if (!vs_online_is_custom()) return song != undefined;
@@ -184,9 +184,10 @@ function vs_lobby_start_queued_song(_song)
     vs_lobby_bind_queue_song_id(_song);
     var custom = vs_online_is_custom();
     var diff = custom ? vs_lobby_local_play_diff() : _song.difficulty;
-    var live = vs_live_wp_native_ready(_song);
+    var blind = custom && vs_blind_round(_song) != "";
+    var live = blind ? vs_blind_ready(_song) : vs_live_wp_native_ready(_song);
     var pin = vs_live_wp_pin(_song);
-    var playSong = vs_lobby_queue_display_song(_song);
+    var playSong = live == undefined ? (blind ? undefined : vs_lobby_queue_display_song(_song)) : live.song;
     if (pin != "" && live == undefined && !vs_live_wp_local_match(vs_live_wp_state().info, _song))
     {
         vs_live_wp_state().localOK = false;
@@ -195,7 +196,7 @@ function vs_lobby_start_queued_song(_song)
     var why = "";
     if (custom) why = vs_lobby_wp_has_slot(diff) ? vs_stock_wp_error(_song, diff) : "This difficulty is not available in Worldcross Play.";
     if (why == "" && (playSong == undefined || struct_exists(playSong, "is_missing")))
-        why = pin != "" ? "This copy no longer matches the room's server song." : "The selected chart is missing.";
+        why = blind ? "The blind track is not ready." : (pin != "" ? "This copy no longer matches the room's server song." : "The selected chart is missing.");
     if (why != "")
     {
         vs_lobby_log("start_game skip chart=" + vs_online_queue_chart_id(_song) + " slot=" + string(diff) + " " + why);
@@ -263,6 +264,13 @@ function vs_lobby_queue_read_chart_ext(_obj, _buf)
 function vs_lobby_queue_display_song(_entry)
 {
     if (_entry == undefined) return undefined;
+    if (vs_online_is_custom() && vs_blind_round(_entry) != "")
+    {
+        var hidden = getGenericSong(-1);
+        hidden.name = "???????";
+        hidden.formatted_name = hidden.name;
+        return hidden;
+    }
     var live = vs_live_wp_native_ready(_entry);
     if (live != undefined) return live.song;
     var bound = vs_lobby_bind_queue_song_id(_entry);
@@ -537,7 +545,8 @@ function vs_online_queue_chart_id(_s)
 function vs_lobby_queued_chart_id()
 {
     if (!vs_lobby_has_queued_song()) return "";
-    return vs_online_queue_chart_id(o_st_handle.songQueue[0]);
+    var entry = o_st_handle.songQueue[0];
+    return vs_blind_round(entry) != "" ? "" : vs_online_queue_chart_id(entry);
 }
 
 function vs_lobby_resolve_queued_songs()
@@ -560,7 +569,7 @@ function vs_lobby_resolve_queued_songs()
 function vs_lobby_resolve_song_ref(_s)
 {
     if (!vs_online_is_custom()) return;
-    if (_s == undefined) return;
+    if (_s == undefined || vs_blind_round(_s) != "") return;
     if (vs_lobby_bind_queue_song_id(_s)) return;
     var cid = vs_online_queue_chart_id(_s);
     if (cid != "") vs_chartmeta_want(cid);
@@ -1234,6 +1243,7 @@ function vs_lobby_local_missing()
 function vs_lobby_local_need_dl()
 {
     var entry = vs_live_wp_head();
+    if (vs_blind_round(entry) != "") return vs_blind_ready(entry) == undefined;
     if (vs_live_wp_pin(entry) != "")
         return vs_live_wp_native_ready(entry) == undefined && !vs_live_wp_state().localOK;
     if (vs_lobby_local_missing()) return true;
@@ -1278,6 +1288,7 @@ function vs_lobby_local_chart_issue()
 {
     var entry = vs_live_wp_head();
     if (entry == undefined) return "No next track selected.";
+    if (vs_blind_round(entry) != "") return "Confirm your settings to prepare the blind track.";
     var why = vs_stock_wp_error(entry, vs_lobby_local_play_diff());
     if (why != "") return why;
     if (vs_live_wp_pin(entry) != "")
@@ -1319,7 +1330,7 @@ function vs_lobby_start_reason()
             }
             return "Waiting for " + name + " to confirm the chart revision.";
         }
-        if (!vs_lobby_member_ready(m)) return me ? "Confirm your difficulty in Options." : "Waiting for " + name + " to ready up.";
+        if (!vs_lobby_member_ready(m)) return me ? "Confirm your settings in Options." : "Waiting for " + name + " to ready up.";
     }
     return vs_lobby_everyone_ready() ? "" : "Waiting for players to connect.";
 }

@@ -1954,7 +1954,11 @@ function vs_dlbr_detail_buttons()
         var chart = vs_dlbr_active_chart();
         if (r.kind == 0 && is_struct(detail) && struct_get_fallback(detail, "liveRevision", "") != ""
             && is_struct(chart) && (!global.vs_dlbr_from_lobby || (vs_lobby_is_owner() && vs_lobby_wp_slot(chart.difficulty) >= 0)))
-            array_push(b, { id: "live", label: "DLPlay", disabled: !global.vs_dlbr_from_lobby && vs_live_block_reason() != "" });
+        {
+            var blind = global.vs_dlbr_from_lobby && struct_get_fallback(detail, "canBlindPlay", false) == true;
+            array_push(b, { id: blind ? "blind" : "live", label: blind ? "Blind Play" : "DLPlay",
+                disabled: (!global.vs_dlbr_from_lobby || blind) && vs_live_block_reason() != "" });
+        }
         if (!r.downloaded) array_push(b, { id: "dl", label: "Get" });
         else if ((r.tracked && r.need > 0) || (!r.tracked && r.kind != 0)) array_push(b, { id: "dl", label: r.tracked ? "Update" : "Get" });
         if (r.downloaded) array_push(b, { id: "del", label: "Del" });
@@ -2056,6 +2060,15 @@ function vs_dlbr_detail_act(_id)
     if (_id == "jump")
     {
         vs_dlbr_jump_from_detail();
+        return;
+    }
+    if (_id == "blind")
+    {
+        if (vs_live_wp_state().lookup != undefined) return;
+        var chart = vs_dlbr_active_chart();
+        var slot = is_struct(chart) ? vs_lobby_wp_slot(chart.difficulty) : -1;
+        if (vs_blind_select(detail, slot, id)) vs_dlbr_set_status("Selecting blind track...");
+        else vs_dlbr_set_status("Could not select the blind track.");
         return;
     }
     if (_id == "live")

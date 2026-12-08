@@ -87,7 +87,11 @@ function vs_lobby_receive_queue(_queue, _new_track)
             {
                 cancelCountdown();
                 countdown = -1;
-                if (confirmMenu != undefined && instance_exists(confirmMenu)) instance_destroy(confirmMenu);
+                if (confirmMenu != undefined && instance_exists(confirmMenu))
+                {
+                    if (variable_instance_exists(confirmMenu, "preflight_full")) vs_song_preflight_close(confirmMenu);
+                    else instance_destroy(confirmMenu);
+                }
                 confirmMenu = undefined;
                 isReady = false;
             }
@@ -160,6 +164,7 @@ function vs_lobby_receive_ready(_vote, _sender)
 function vs_lobby_ready_slot_allowed(_entry, _slot)
 {
     if (!vs_lobby_wp_has_slot(_slot)) return false;
+    if (vs_blind_round(_entry) != "") return _slot == 0;
     // Each player checks stock file availability against their own installation.
     if (vs_live_wp_pin(_entry) != "" && is_struct(vs_live_wp_state().info))
         return array_contains(vs_live_wp_slots(vs_live_wp_state().info), _slot);

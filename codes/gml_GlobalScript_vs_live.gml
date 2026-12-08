@@ -37,7 +37,7 @@ function vs_live_current_song()
 function vs_live_score_target(_songIndex, _diff)
 {
     var run = vs_live_room_run();
-    if (run == undefined || _songIndex != -1 || run.diff != _diff) return undefined;
+    if (run == undefined || !run.ranked || _songIndex != -1 || run.diff != _diff) return undefined;
     return { chartId: "community/" + run.cid, difficulty: run.diff, sha1: run.sha };
 }
 
@@ -138,19 +138,44 @@ function vs_live_confirm_song(_info, _row, _slots)
 
 function vs_live_fetch(_id, _cid, _diff, _revision, _origin, _context, _done)
 {
-    if (vs_live_block_reason() != "" || vs_live_session() != undefined || !is_string(_revision) || _revision == "") return false;
-    var slot = array_get_index(["OPENING", "MIDDLE", "FINALE", "ENCORE", "PRELUDE"], _diff);
-    if (slot < 0) return false;
-    var run = { sid: _id, cid: _cid, diff: _diff, slot: slot, revision: _revision, origin: _origin,
+    if (vs_live_difficulty_slot(_diff) < 0 || !is_string(_revision) || _revision == "") return false;
+    var path = "/api/v1/songs/" + vs_online_url_encode(_id) + "/live";
+    var expected = { id: _id, chartId: _cid, difficulty: _diff, revision: _revision };
+    return vs_live_mount(path, expected, _origin, _context, _done);
+}
+
+// A protected endpoint supplies the pin after checking its launch grant.
+// Ordinary catalog playback still verifies the pin supplied by its caller.
+function vs_live_mount(_path, _expected, _origin, _context, _done, _grant = "")
+{
+    if (vs_live_block_reason() != "" || vs_live_session() != undefined) return false;
+    var path = _path;
+    if (is_struct(_expected))
+        path += "?difficulty=" + string_lower(_expected.difficulty)
+            + "&revision=" + vs_online_url_encode(_expected.revision) + "&mount=1";
+    var run = { sid: "", cid: "", diff: "", slot: -1, revision: "", origin: _origin,
+        path: _path, expected: _expected, grant: _grant, ranked: _origin == "menu" || _origin == "wp",
+        account: vs_online_player_id(), server: vs_online_server_url(),
         context: _context, done: _done, phase: "staging", audio_name: "",
         duration: 0, chart: undefined, source: new CsmMemoryChartSource(), cursor: 0, chunkOffset: 0, chunkBuffer: -1, received: 0,
         manifest: undefined, jacket: -1, record: undefined,
         song: undefined, sha: "", noteCount: 0, install: false, restart: false, failedLaunch: false, returnRoom: room };
     global.vs_live_run = run;
-    var request = "/api/v1/songs/" + vs_online_url_encode(_id) + "/live?difficulty=" + string_lower(_diff)
-        + "&revision=" + vs_online_url_encode(_revision) + "&mount=1";
-    vs_online_get_catalog_json(request, method(run, vs_live_fetch_done), 90000);
+    vs_live_get(run, path, vs_live_fetch_done);
     return true;
+}
+
+function vs_live_request_wanted()
+{
+    return vs_live_session() == self && account == vs_online_player_id() && server == vs_online_server_url();
+}
+
+function vs_live_get(_run, _path, _done)
+{
+    var headers = { Accept: "application/json" };
+    if (_run.grant != "") variable_struct_set(headers, "X-Download-Play-Grant", _run.grant);
+    vs_http_request_path(_path, true, "GET", headers, "", method(_run, _done), true, "", 90000,
+        method(_run, vs_live_request_wanted));
 }
 
 function vs_live_finish_fetch(_run, _why)
@@ -174,10 +199,17 @@ function vs_live_fetch_done(_ok, _data, _status)
     var run = self;
     if (vs_live_session() != run) return;
     if (!_ok) { vs_live_finish_fetch(run, vs_live_http_why(_data, "Could not fetch the Download Play song.")); return; }
-    if (!is_struct(_data) || struct_get_fallback(_data, "id", "") != run.sid
-        || struct_get_fallback(_data, "chartId", "") != run.cid
-        || struct_get_fallback(_data, "revision", "") != run.revision
-        || struct_get_fallback(_data, "difficulty", "") != run.diff)
+    if (!is_struct(_data)) { vs_live_finish_fetch(run, "Invalid song response."); return; }
+    run.sid = struct_get_fallback(_data, "id", "");
+    run.cid = struct_get_fallback(_data, "chartId", "");
+    run.revision = struct_get_fallback(_data, "revision", "");
+    run.diff = struct_get_fallback(_data, "difficulty", "");
+    run.slot = vs_live_difficulty_slot(run.diff);
+    var expected = run.expected;
+    if (!is_string(run.sid) || run.sid == "" || !is_string(run.cid) || run.cid == ""
+        || !is_string(run.revision) || string_length(run.revision) != 64 || run.slot < 0
+        || (is_struct(expected) && (run.sid != expected.id || run.cid != expected.chartId
+            || run.revision != expected.revision || run.diff != expected.difficulty)))
     {
         vs_live_finish_fetch(run, "Song revision does not match.");
         return;
@@ -214,10 +246,9 @@ function vs_live_transfer_label(_run)
 
 function vs_live_fetch_files(_run)
 {
-    var request = "/api/v1/songs/" + vs_online_url_encode(_run.sid) + "/live/files?revision="
-        + vs_online_url_encode(_run.revision) + "&cursor=" + string(_run.cursor)
+    var request = _run.path + "/files?revision=" + vs_online_url_encode(_run.revision) + "&cursor=" + string(_run.cursor)
         + "&offset=" + string(_run.chunkOffset) + "&size=" + string(_run.manifest.entries[_run.cursor].size);
-    vs_online_get_catalog_json(request, method(_run, vs_live_files_done), 90000);
+    vs_live_get(_run, request, vs_live_files_done);
 }
 
 function vs_live_files_done(_ok, _data, _status)
@@ -350,7 +381,8 @@ function vs_live_stage(_run, _data)
         _run.jacket = source.load_sprite(cover, 1, false, true, 0, 0);
         if (sprite_exists(_run.jacket)) _run.song.jacket = _run.jacket;
     }
-    _run.install = (_data.canInstall == true);
+    _run.install = _run.origin == "menu" && _data.canInstall == true;
+    _run.grant = "";
     if (_run.origin == "menu")
         vs_online_get_my_chart_score("community/" + _run.cid, _run.diff, _run.sha, method(_run, vs_live_record_ready));
     return "";
@@ -390,7 +422,7 @@ function vs_live_install_safe(_cid)
 
 function vs_live_start(_run, _options)
 {
-    if (_run == undefined || _run.phase != "ready" || _run.audio_name == "" || vs_live_block_reason() != "") return false;
+    if (_run == undefined || _run != vs_live_session() || _run.phase != "ready" || _run.audio_name == "" || vs_live_block_reason() != "") return false;
     _run.phase = "playing";
     _options.song = _run.song;
     _options.gameplay_room = scene_gameplay;
@@ -475,14 +507,15 @@ function vs_live_tick()
     if (run == undefined) return;
     if (run.phase == "staging" || run.phase == "ready")
     {
-        var why = vs_live_block_reason();
+        var why = run.account == vs_online_player_id() && run.server == vs_online_server_url()
+            ? vs_live_block_reason() : "Download Play account or server changed.";
         if (why != "")
         {
             if (run.phase == "staging") vs_live_finish_fetch(run, why);
             else
             {
                 vs_live_discard();
-                if (run.origin == "wp" && vs_online_is_custom())
+                if ((run.origin == "wp" || run.origin == "blind") && vs_online_is_custom())
                 {
                     vs_lobby_dl_unready();
                     vs_lobby_dl_fail(why);
@@ -507,7 +540,7 @@ function vs_live_tick()
             if (instance_exists(vs_downloader_browser)) vs_downloader_browser.live_offer = offer;
         }
     }
-    else
+    else if (run.origin == "wp")
     {
         if ((run.phase == "ready" || run.phase == "staging") && (!vs_online_is_custom()
             || run.context != vs_live_wp_pin(vs_live_wp_head())))
@@ -518,6 +551,7 @@ function vs_live_tick()
         if ((run.phase == "playing" || run.phase == "results") && room == scene_multiplayer_lobby
             && !instance_exists(o_transitionsong) && run.chart == undefined) vs_live_discard();
     }
+    else if (run.origin == "blind") vs_blind_live_tick(run);
 }
 
 function vs_live_cleanup()
@@ -541,7 +575,7 @@ function vs_live_fail_launch(_run)
     vs_live_drop_media(_run);
     var why = "Download Play could not load the chart or its audio.";
     vs_csm_play_log(why);
-    if (_run.origin == "wp" && vs_online_is_custom())
+    if ((_run.origin == "wp" || _run.origin == "blind") && vs_online_is_custom())
     {
         send_packet(ReportScorePacket, { score_: 0, flag: 1 });
         vs_lobby_dl_fail(why);

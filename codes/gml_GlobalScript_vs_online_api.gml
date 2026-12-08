@@ -394,8 +394,10 @@ function vs_http_looks_json(_text)
 // status=0 with result "0"/empty before the JSON string arrives.
 function vs_http_live_job(_job)
 {
-    return string_starts_with(_job.path, "/api/v1/songs/")
-        && (string_pos("/live?difficulty=", _job.path) > 0 || string_pos("/live/files?revision=", _job.path) > 0);
+    return string_starts_with(_job.path, "/api/v1/live/launch")
+        || (string_starts_with(_job.path, "/api/v1/lobbies/") && string_pos("/blind-round/", _job.path) > 0)
+        || (string_starts_with(_job.path, "/api/v1/songs/")
+            && (string_pos("/live?difficulty=", _job.path) > 0 || string_pos("/live/files?revision=", _job.path) > 0));
 }
 
 function vs_http_async_text(_live = false)
@@ -468,7 +470,7 @@ function vs_http_request_ex(_url, _method, _headers, _body, _on_done, _json, _af
     vs_http_pump();
 }
 
-function vs_http_request_path(_path, _authed, _method, _headers, _body, _on_done, _json, _after, _timeout)
+function vs_http_request_path(_path, _authed, _method, _headers, _body, _on_done, _json, _after, _timeout, _wanted = undefined)
 {
     vs_http_q_init();
     var to = vs_http_resolve_timeout(_timeout);
@@ -476,6 +478,7 @@ function vs_http_request_path(_path, _authed, _method, _headers, _body, _on_done
     {
         url: "",
         path: _path,
+        wanted: _wanted,
         authed: (_authed == true),
         is_refresh: false,
         retries: 0,

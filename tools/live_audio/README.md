@@ -1,5 +1,7 @@
 # Download Play
 
+See [Scripted Download Play](scripted-play.md) for the launch function and blind Worldcross rounds.
+
 Download Play supplies the whole server song folder to the CSM memory source. It retains every file and its relative path. It does not add the song to the local library.
 
 Download Play requires the Custom audio setting and a Reaver build that accepts VFS files up to 64 MiB. In the Downloader, the button reads **DLPlay**. If the player selects GameMaker audio, Download Play cannot start. Installed charts can still use GameMaker audio.
