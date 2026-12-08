@@ -74,6 +74,7 @@ function vs_course_reset()
     global.is_horizon_course = false;
     global.is_apocalypse_course = false;
     global.decrypt_mode = run.oldDecrypt;
+    vs_csm_play_log("course reset restore=" + vs_live_gauge_name(global.decrypt_mode));
     global.op_autoplay = run.oldAutoplay;
     global.soundscan_challenge = run.oldChallenge;
     global.soundscan_arcade_vice_level = run.oldVice;
@@ -109,12 +110,15 @@ function vs_course_start(_course, _prepared, _attempt = undefined)
     if (!variable_global_exists("vs_course_room") || array_length(_prepared) == 0 ||
         array_length(_prepared) != array_length(_course.stages) || global.multiplayerLobby)
         return false;
+    vs_csm_play_log("course start gauge=" + vs_live_gauge_name(global.decrypt_mode)
+        + " courseHealth=" + vs_live_course_health_label());
     global.vs_course_session = {
         returnRoom: global.vs_course_room, gameplayRoom: undefined, launchRoom: undefined,
         course: _course, prepared: _prepared, ordinal: 0, hp: _course.gauge.startLife,
         failure: 0, terminal: false, bad: false, records: [], current: undefined, total: 0,
         attempt: _attempt, restarting: false,
-        oldDecrypt: global.decrypt_mode, oldAutoplay: global.op_autoplay,
+        oldDecrypt: vs_live_gauge_is_course(global.decrypt_mode) ? vs_live_profile_gauge() : global.decrypt_mode,
+        oldAutoplay: global.op_autoplay,
         oldChallenge: variable_global_exists("soundscan_challenge") ? global.soundscan_challenge : undefined,
         oldVice: global.soundscan_arcade_vice_level,
         oldRoute: variable_global_exists("room_after_song") ? global.room_after_song : undefined,

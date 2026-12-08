@@ -420,12 +420,53 @@ function vs_live_install_safe(_cid)
     return vs_csm_search_load_dir(_cid) == "";
 }
 
+// Song select and the multiplayer StartGame packet both read the profile gauge
+// before they call start_song. Download Play needs the same reset: start_song
+// falls back to global.decrypt_mode, and a left-over COURSE gauge starts from
+// global.current_course_health, which is zero outside a course.
+function vs_live_profile_gauge()
+{
+    if (!variable_global_exists("profile_file") || global.profile_file == undefined) return global.decrypt_styles[0];
+    ini_open(global.profile_file);
+    var saved = ini_read_real("profile", "decrypt_mode", 0);
+    ini_close();
+    if (!(saved >= 0 && saved < array_length(global.selectable_decrypt_styles) && saved == floor(saved))) saved = 0;
+    return global.decrypt_styles[global.selectable_decrypt_styles[saved]];
+}
+
+// Gauges that read course-only state. Stock course mode leaves COURSE in
+// global.decrypt_mode, so a course run must not capture it as its restore value.
+// An unusable value is treated the same way: replace it with the profile gauge.
+function vs_live_gauge_is_course(_style)
+{
+    if (!is_struct(_style)) return true;
+    var name = string(struct_get_fallback(_style, "name", ""));
+    return name == "COURSE" || name == "SHOWDOWN";
+}
+
+function vs_live_gauge_name(_style)
+{
+    return is_struct(_style) ? string(struct_get_fallback(_style, "name", "?")) : "?";
+}
+
+function vs_live_course_health_label()
+{
+    return variable_global_exists("current_course_health") ? string(global.current_course_health) : "unset";
+}
+
 function vs_live_start(_run, _options)
 {
     if (_run == undefined || _run != vs_live_session() || _run.phase != "ready" || _run.audio_name == "" || vs_live_block_reason() != "") return false;
     _run.phase = "playing";
     _options.song = _run.song;
+    var style = struct_get_fallback(_options, "decrypt_style", global.decrypt_mode);
+    var gauge = vs_live_gauge_is_course(style) ? vs_live_profile_gauge() : style;
+    _options.decrypt_style = gauge;
     _options.gameplay_room = scene_gameplay;
+    if (_run.origin == "menu" || _run.origin == "script")
+        vs_songstore_log("Download Play gauge inherited=" + vs_live_gauge_name(style)
+            + " courseHealth=" + vs_live_course_health_label() + " course=" + string(vs_course_active())
+            + " using=" + vs_live_gauge_name(gauge));
     global.started_song = false;
     start_song(-1, _run.slot, _options);
     if (global.started_song) return true;
