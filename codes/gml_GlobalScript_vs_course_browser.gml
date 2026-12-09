@@ -58,6 +58,9 @@ function vs_courses_enter()
     song_preflight = undefined;
     leaving = false;
     menu_open = false;
+    lineup_pages = 0;
+    description_pages = 0;
+    description_lines = [];
     vs_courses_catalog_reset(drafts, restore, restore_id, restore_page, query, sort);
     if (global.op_richpresence)
         np_setpresence("In the Menu", "Selecting a Custom Course", "rpc2_icon", "rpc2_dia");
@@ -168,12 +171,13 @@ function vs_courses_set_page(_next)
 function vs_courses_page_count()
 {
     if (course == undefined) return 1;
-    return lineup_pages + (course.ranked ? 1 : 0) + 1 + ceil(array_length(chart_issues) / vs_course_rows_per_page());
+    return description_pages + lineup_pages + (course.ranked ? 1 : 0) + 1 + ceil(array_length(chart_issues) / vs_course_rows_per_page());
 }
 
 function vs_courses_reset_preflight()
 {
     lineup_pages = max(1, ceil(array_length(course.stages) / vs_course_rows_per_page()));
+    vs_courses_prepare_description();
     prepared = [];
     chart_checks = {};
     chart_issues = [];

@@ -91,10 +91,12 @@ function vs_courses_parse_local(_entry)
     var key = struct_get_fallback(_entry, "course_id", undefined);
     var title = struct_get_fallback(_entry, "name", undefined);
     var author = struct_get_fallback(_entry, "author", "Local file");
+    var description = struct_get_fallback(_entry, "description", "");
     var hide = struct_get_fallback(_entry, "hide_info", false);
     var songs = struct_get_fallback(_entry, "songs", undefined);
     if (!is_string(key) || string_trim(key) == "" || !is_string(title) || string_trim(title) == "" ||
-        !is_string(author) || (!is_bool(hide) && !vs_courses_local_units(hide, 0, 1)) ||
+        !is_string(author) || !is_string(description) ||
+        (!is_bool(hide) && !vs_courses_local_units(hide, 0, 1)) ||
         !is_array(songs) || array_length(songs) == 0) return undefined;
     var gauge = vs_courses_local_gauge(_entry);
     if (gauge == undefined) return undefined;
@@ -125,9 +127,9 @@ function vs_courses_parse_local(_entry)
     }
     var revision = "local/" + sha1_string_utf8(json_stringify([_entry, lineup]));
     var available = array_length(pins) > 0;
-    var definition = { id: key, revisionId: revision, title: title, author: author, gauge: gauge,
-        stages: pins, ranked: false, available: available, hideInfo: hide };
-    return { id: key, revisionId: revision, title: title, localCourse: definition, localBestKey: revision,
-        bestKnown: true, available: available, jackets: jackets, durationMs: round(duration * 1000),
-        stageCount: array_length(pins), art: undefined };
+    var definition = { id: key, revisionId: revision, title: title, author: author,
+        description: description, gauge: gauge, stages: pins, ranked: false, available: available, hideInfo: hide };
+    return { id: key, revisionId: revision, title: title, description: description,
+        localCourse: definition, localBestKey: revision, bestKnown: true, available: available,
+        jackets: jackets, durationMs: round(duration * 1000), stageCount: array_length(pins), art: undefined };
 }

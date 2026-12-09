@@ -157,10 +157,12 @@ Download Play 需要启用 **Custom** 音频引擎，并安装支持音频 VFS �
 
 游戏内的已发布列表不显示服务器已判定不可玩的版本。若缺少本地谱面，可在游戏内下载。按 **W** 在网页中查看所选版本，按 **R** 打开最近一次完成的排名挑战的排行榜。修复或移除已发布段位请前往网页 Studio。
 
+段位详情带有非空简介（`description`）时，简介会成为详情页的第 1 页，曲目列表从下一页开始；简介较长时按可用宽度自动换行并分页。
+
 把原 Custom Courses Mod 的 JSON 文件放进**游戏安装目录**的 `Custom Courses/`。不需要安装原 mod，也不需要登录。
 打开首页的 **Custom Courses**，按 **F5** 重新读取文件。开始段位时，详情区淡出，设置面板从右侧滑入。选择 **BEGIN SONG** 后才开始段位。段位固定各曲难度和血条规则。自定义段位不发放 Points 或 Battery，设置面板不提供 Boost Type。
 
-每个文件是一个数组。每项包含 `course_id`、`name` 和 `songs`。曲目使用 `[chart_id, 难度编号]`，编号 0–3 对应 Opening、Middle、Finale、Encore/Backstage。
+每个文件是一个数组。每项包含 `course_id`、`name` 和 `songs`。曲目使用 `[chart_id, 难度编号]`，编号 0–3 对应 Opening、Middle、Finale、Encore/Backstage。可选 `description` 字段会作为简介显示在详情页。
 VS Online 支持原版曲目、已安装的 CSM 曲目、普通与 Horizon 血条，以及 `hide_info`。找不到的曲目会跳过。找到曲目但未安装所选难度时，该段位不可开打。
 
 自带样例位于 `Custom Courses/VS Online - Local Practice.json`。要修改样例，请先另存为新文件并改用新的 `course_id`。本地段位成绩只保留在当前游戏会话，不上传。

@@ -5,7 +5,7 @@ enum VS_COURSE_LAYOUT
     LEFT = 4, SPLIT = 160, HEIGHT = 180, HEADER_HEIGHT = 16,
     CARD_TOP = 70, CARD_PITCH = 41, CARD_TEXT = 13,
     TEXT_X = 165, TEXT_RIGHT = 315, TEXT_TOP = 8, LINE = 11, ROWS_PER_PAGE = 4,
-    FOOT_HINT = 140, FOOT_PAGE = 151, FOOT_ACTION = 162
+    DESC_ROWS = 9, FOOT_HINT = 140, FOOT_PAGE = 151, FOOT_ACTION = 162
 }
 
 // VSML compiles codes/*.gml in filename order into one import group, so an enum
@@ -17,6 +17,11 @@ enum VS_COURSE_LAYOUT
 function vs_course_rows_per_page()
 {
     return VS_COURSE_LAYOUT.ROWS_PER_PAGE;
+}
+
+function vs_courses_description_rows()
+{
+    return VS_COURSE_LAYOUT.DESC_ROWS;
 }
 
 // Also used by the existing gameplay pause and results patches. Measure in
@@ -300,6 +305,69 @@ function vs_courses_detail_y(_line)
     return VS_COURSE_LAYOUT.TEXT_TOP + VS_COURSE_LAYOUT.LINE * _line;
 }
 
+// Wrap prose for the details pane. Preserve explicit line breaks, collapse
+// runs of spaces, and split a single overlong word at character boundaries so
+// it cannot widen the pane. The result is cached per selection: drawing runs
+// every frame but the text only changes when the course does.
+function vs_courses_wrap(_text, _width)
+{
+    var lines = [];
+    var source = string_replace_all(string(_text), "\r\n", "\n");
+    source = string_replace_all(string_replace_all(source, "\r", "\n"), "\t", " ");
+    var paragraphs = string_split(source, "\n");
+    for (var p = 0; p < array_length(paragraphs); ++p)
+    {
+        var words = string_split(paragraphs[p], " ");
+        var line = "";
+        for (var i = 0; i < array_length(words); ++i)
+        {
+            var word = words[i];
+            if (word == "") continue;
+            if (line != "" && string_width(line + " " + word) <= _width)
+            {
+                line += " " + word;
+                continue;
+            }
+            if (line != "")
+            {
+                array_push(lines, line);
+                line = "";
+            }
+            while (string_width(word) > _width)
+            {
+                var take = 1;
+                while (take < string_length(word) &&
+                    string_width(string_copy(word, 1, take + 1)) <= _width) take++;
+                array_push(lines, string_copy(word, 1, take));
+                word = string_copy(word, take + 1, string_length(word) - take);
+            }
+            line = word;
+        }
+        array_push(lines, line);
+    }
+    while (array_length(lines) > 0 && lines[array_length(lines) - 1] == "")
+        array_delete(lines, array_length(lines) - 1, 1);
+    return lines;
+}
+
+function vs_courses_prepare_description()
+{
+    var text = course == undefined ? "" : string_trim(struct_get_fallback(course, "description", ""));
+    if (text == "")
+    {
+        description_lines = [];
+        description_pages = 0;
+        return;
+    }
+    // This also runs from Step, but string_width measures the active font.
+    var previous = draw_get_font();
+    draw_set_font(global.default_font);
+    description_lines = vs_courses_wrap(text,
+        VS_COURSE_LAYOUT.TEXT_RIGHT - VS_COURSE_LAYOUT.TEXT_X);
+    draw_set_font(previous);
+    description_pages = ceil(array_length(description_lines) / vs_courses_description_rows());
+}
+
 function vs_courses_detail(_line, _label, _color = c_white)
 {
     vs_course_text(VS_COURSE_LAYOUT.TEXT_X, vs_courses_detail_y(_line), _label, _color,
@@ -333,7 +401,7 @@ function vs_courses_draw_details()
         vs_courses_draw_install(card);
         return;
     }
-    var board_page = lineup_pages;
+    var board_page = description_pages + lineup_pages;
     var gauge_page = board_page + (course != undefined && course.ranked ? 1 : 0);
     var draft_summary = course == undefined && struct_get_fallback(card, "draft", false);
     if (draft_summary)
@@ -348,7 +416,8 @@ function vs_courses_draw_details()
         vs_courses_detail(0, card.title);
         vs_courses_detail(2, detail_status);
     }
-    else if (page < lineup_pages) vs_courses_draw_lineup(page);
+    else if (page < description_pages) vs_courses_draw_description(page);
+    else if (page < board_page) vs_courses_draw_lineup(page - description_pages);
     else if (course.ranked && page == board_page) vs_courses_draw_board();
     else if (page == gauge_page) vs_courses_draw_gauge(card);
     else vs_courses_draw_issues(page - gauge_page - 1);
@@ -361,6 +430,18 @@ function vs_courses_draw_details()
     var action = vs_courses_action_label();
     vs_courses_footer(link, draft_summary ? "" : "< Page " + string(page + 1) + "/" + string(count) + " >", action,
         string_starts_with(action, "CONFIRM:") ? c_yellow : c_white);
+}
+
+function vs_courses_draw_description(_page)
+{
+    vs_courses_detail(0, course.title);
+    vs_courses_detail(1, "by " + course.author);
+    var first = _page * VS_COURSE_LAYOUT.DESC_ROWS;
+    var last = min(array_length(description_lines), first + VS_COURSE_LAYOUT.DESC_ROWS);
+    for (var i = first; i < last; ++i)
+    {
+        if (description_lines[i] != "") vs_courses_detail(3 + (i - first), description_lines[i]);
+    }
 }
 
 function vs_courses_draw_lineup(_page)

@@ -173,6 +173,7 @@ function vs_courses_store_catalog(_tab, _job, _data)
             if (revision == "" || struct_exists(_tab.suppressed, revision) || struct_get_fallback(row, "available", true) == false) continue;
             var jackets = struct_get_fallback(row, "jackets", []);
             card = { id: row.id, revisionId: revision, title: row.title,
+                description: struct_get_fallback(row, "description", ""),
                 durationMs: struct_get_fallback(row, "durationMs", 0),
                 jackets: jackets, stageCount: array_length(jackets), art: undefined };
         }
@@ -233,6 +234,8 @@ function vs_courses_select(_index, _savedPage = 0)
     page = 0;
     detail_fetch_at = 0;
     lineup_pages = 0;
+    description_pages = 0;
+    description_lines = [];
     detail_status = "";
     board = undefined;
     course = _index < 0 ? undefined : struct_get_fallback(catalog[_index], "localCourse", undefined);
@@ -406,12 +409,19 @@ function vs_courses_apply_revision(_data, _savedPage)
             audioAsset: struct_get_fallback(item, "audioAsset", ""),
             expected: item.judgmentCount, seconds: item.durationMs / 1000, builds: item.builds, files: files });
     }
+    // Draft previews omit the course description. Fall back to the catalog
+    // card, which carries it for both drafts and published courses.
+    var details = struct_get_fallback(_data, "course", undefined);
+    var description = is_struct(details) ? struct_get_fallback(details, "description", "") : "";
+    if (description == "" && catalog_index >= 0)
+        description = struct_get_fallback(catalog[catalog_index], "description", "");
     course = { id: _data.course.id, revisionId: _data.revision.id, title: _data.course.title,
         author: struct_get_fallback(_data, "author", "VS Online"), gauge: _data.gauge,
-        stages: pins, ranked: !struct_get_fallback(_data, "draft", false),
+        description: description, stages: pins, ranked: !struct_get_fallback(_data, "draft", false),
         available: _data.available && _data.revision.ruleset == 1 };
     var card = catalog[catalog_index];
     card.title = course.title;
+    card.description = description;
     card.jackets = struct_get_fallback(_data, "jackets", []);
     card.art = undefined;
     card.durationMs = duration;
