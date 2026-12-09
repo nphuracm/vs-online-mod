@@ -1373,7 +1373,7 @@
     {
         "Entry": "gml_GlobalScript_LoadSong",
         "Find": "var bpm = real(global.song_shatter ? global.shatter_list[global.song_id_last].bpm_display : global.song_list[global.song_id_last].bpm_display) * 2;",
-        "Value": "var bpm = vs_csm_bpm_real(global.song_shatter ? global.shatter_list[global.song_id_last].bpm_display : vs_live_current_song().bpm_display) * 2;",
+        "Value": "var bpm = vs_live_gameplay_bpm() * 2;",
         "Type": 1
     },
     {
@@ -1868,42 +1868,42 @@
     {
         "Entry": "gml_Object_obj_gameplayCamera_Step_0",
         "Find": "room_restart();",
-        "Value": "if (vs_course_active()) { vs_course_return(\"Run aborted: gameplay reset\"); exit; } vs_live_mark_restart(); room_restart();",
+        "Value": "if (vs_course_active()) { vs_course_return(\"Run aborted: gameplay reset\"); exit; } vs_live_mark_restart(\"gameplay camera\"); room_restart();",
         "Type": 0,
         "OnMiss": "Error"
     },
     {
         "Entry": "gml_Object_cc_Step_1",
         "Find": "room_restart();",
-        "Value": "if (vs_course_retry()) exit; vs_live_mark_restart(); room_restart();",
+        "Value": "if (vs_course_retry()) exit;\n        vs_live_mark_restart(\"Quick Restart\");\n        room_restart();\n        exit;",
         "Type": 0,
         "OnMiss": "Error"
     },
     {
         "Entry": "gml_Object_obj_controllersettings_Step_0",
         "Find": "room_restart();",
-        "Value": "if (vs_course_active()) { vs_course_return(\"Run aborted: controller change\"); exit; } vs_live_mark_restart(); room_restart();",
+        "Value": "if (vs_course_active()) { vs_course_return(\"Run aborted: controller change\"); exit; } vs_live_mark_restart(\"controller settings\"); room_restart();",
         "Type": 0,
         "OnMiss": "Error"
     },
     {
         "Entry": "gml_Object_obj_pausescreen_cursor_Step_0",
         "Find": "room_restart();",
-        "Value": "if (vs_course_retry()) exit; vs_live_mark_restart(); room_restart();",
+        "Value": "if (vs_course_retry()) exit; vs_live_mark_restart(\"legacy pause cursor\"); room_restart();",
         "Type": 0,
         "OnMiss": "Error"
     },
     {
         "Entry": "gml_Object_obj_pausescreen_Step_0",
         "Find": "room_restart();",
-        "Value": "if (vs_course_retry()) exit; vs_live_mark_restart(); room_restart();",
+        "Value": "if (vs_course_retry()) exit; vs_live_mark_restart(\"legacy pause menu\"); room_restart();",
         "Type": 0,
         "OnMiss": "Error"
     },
     {
         "Entry": "gml_Object_o_2024pause_Step_0",
         "Find": "room_restart();",
-        "Value": "if (vs_course_retry()) exit; vs_live_mark_restart(); room_restart();",
+        "Value": "if (vs_course_retry()) exit; vs_live_mark_restart(\"pause menu\"); room_restart();",
         "Type": 0,
         "OnMiss": "Error"
     },
@@ -1994,7 +1994,7 @@
     {
         "Entry": "gml_Object_o_2023results_Create_0",
         "Find": "audio_sound_length(vs_live_current_song().audio_id)",
-        "Value": "vs_live_run_duration(vs_live_current_song().audio_id)",
+        "Value": "vs_results_play_duration()",
         "Type": 1,
         "OnMiss": "Error"
     },
@@ -2124,8 +2124,8 @@
     },
     {
         "Entry": "gml_Object_cc_Step_1",
-        "Find": "if (!done && currentms > exitSongTimeMS && can_end)\n{",
-        "Value": "if (!done && currentms > exitSongTimeMS && can_end)\n{\n    if (courseRun != undefined && !vs_course_finish_stage()) exit;",
+        "Find": "if (!done && currentms > exitSongTimeMS && can_end)\n{\n    done = true;",
+        "Value": "if (!done && currentms > exitSongTimeMS && can_end)\n{\n    if (courseRun != undefined && !vs_course_finish_stage()) exit;\n    done = true;\n    // Download Play must not cancel the results transition with a late retry.\n    if (vs_live_room_run() != undefined) can_pause = false;",
         "Type": 1,
         "OnMiss": "Error"
     },
@@ -2151,8 +2151,8 @@
     },
     {
         "Entry": "gml_Object_o_2023results_Create_0",
-        "Find": "song_ended_early = (global.count_acrit",
-        "Value": "var customRun = vs_course_run();\nsong_ended_early = customRun != undefined ? (customRun.current.count < customRun.current.expected) : (global.count_acrit",
+        "Find": "song_ended_early = (global.count_acrit + global.count_crit + global.count_great + global.count_good + global.count_miss) < LoadSongDataNoteCount(global.ch_load, global.df_load);",
+        "Value": "var customRun = vs_course_run();\nsong_ended_early = customRun != undefined ? (customRun.current.count < customRun.current.expected) : (global.count_acrit + global.count_crit + global.count_great + global.count_good + global.count_miss) < vs_results_play_note_count();",
         "Type": 1,
         "OnMiss": "Error"
     },

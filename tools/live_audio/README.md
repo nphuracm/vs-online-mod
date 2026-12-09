@@ -54,7 +54,9 @@ To test the audio requirement, replace the pre-init Create event with `probe_aud
 
 For Custom, use the drop-in Reaver DLL. Replace the pre-init Create event with `probe_custom_sync.gml`. Read the `VS_SYNC_PROBE` lines. The probe compares the playback clock with elapsed time after idle, seek, pause, and restart.
 
-For the folder probe, put a 4×2 PNG beside `data.win`. Name the file `probe.png`. You can also add `probe.jpg` and `probe.gif` to compare those formats with GameMaker. Replace the pre-init Create event with `probe_folder.gml`. Read the `VS_FOLDER_PROBE` lines in the game log. The probe transfers a 13 MiB file. It shows whether CSM preserves a hold with an end time before its start time.
+For the folder probe, put a 4×2 PNG beside `data.win`. Name the file `probe.png`. You can also add `probe.jpg` and `probe.gif` to compare those formats with GameMaker. Replace the pre-init Create event with `probe_folder.gml`. Read the `VS_FOLDER_PROBE` lines in the game log. The probe transfers a 13 MiB file. It checks reverse holds, animated jackets, and the count and duration that Results uses.
+
+For ghost judgments and unexpected restarts, see [the playback investigation and test steps](playback-investigation.md).
 
 ## Test Worldcross Play
 

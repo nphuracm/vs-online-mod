@@ -41,7 +41,7 @@ function vs_folder_sprite_pixels(_spr, _frame)
 if (!vs_folder_probe(csm_vfs_image_ready(), "bundled image decoder ready")) exit;
 var source = new CsmMemoryChartSource();
 var run = { source: source, cursor: 0, chunkOffset: 0, chunkBuffer: -1, received: 0, cid: "probe",
-    revision: "fixture", audio_name: "", chart: undefined };
+    revision: "fixture", diff: "FINALE", audio_name: "", chart: undefined };
 global.vs_live_run = run;
 var cover = vs_folder_fixture("Assets/future-extension.custom", "probe.png");
 var mpf = vs_folder_text("cmpf/GLOBAL.Pulse.vsmpf", "::Main::\n");
@@ -49,6 +49,8 @@ var text = vs_folder_text("other/path/story.TXT", "hello\r\nworld");
 var vsv = vs_folder_text("FINALE.vsv", "addVelo(0,1)");
 var raw = vs_folder_text("opaque/blob.bin", "data");
 var chartFile = vs_folder_text("FINALE.vsc", "0.00,0,1\n2205,2,3,1761");
+var songInfo = vs_folder_text("info.json", json_stringify({ bpm_display: "120-140",
+    enc_data: { bpm_display: "180", jacket: cover.name, jacket_animated: true } }));
 var largeSize = 13 * 1024 * 1024;
 var large = buffer_create(largeSize, buffer_fixed, 1);
 buffer_poke(large, largeSize - 1, buffer_u8, 73);
@@ -58,7 +60,7 @@ var last = struct_copy(first);
 last.offset = 8388608;
 last.bytes = buffer_base64_encode(large, last.offset, largeSize - last.offset);
 buffer_delete(large);
-var items = [first, cover, mpf, text, vsv, raw, chartFile];
+var items = [first, cover, mpf, text, vsv, raw, chartFile, songInfo];
 run.manifest = { mountCount: array_length(items), entries: items };
 var manifestError = vs_live_check_manifest(run.manifest);
 if (!vs_folder_probe(manifestError == "", "mount does not require playback roles " + manifestError)) exit;
@@ -68,8 +70,8 @@ if (!vs_folder_probe(manifestError == "", "same limit for soundtrack and opaque 
 for (var i = 0; i < array_length(items); i++) items[i].offset = 0;
 var why = vs_live_mount_batch(run, { revision: run.revision, cursor: 0, offset: 0, next: 0, nextOffset: 8388608, files: [first] });
 if (!vs_folder_probe(why == "" && run.chunkBuffer >= 0, "retain partial file " + why)) exit;
-why = vs_live_mount_batch(run, { revision: run.revision, cursor: 0, offset: 8388608, next: 7, nextOffset: 0,
-    files: [last, cover, mpf, text, vsv, raw, chartFile] });
+why = vs_live_mount_batch(run, { revision: run.revision, cursor: 0, offset: 8388608, next: array_length(items), nextOffset: 0,
+    files: [last, cover, mpf, text, vsv, raw, chartFile, songInfo] });
 if (!vs_folder_probe(why == "" && run.chunkBuffer == -1, "finish partial file " + why)) exit;
 if (!vs_folder_probe(source.seal() && !source.exists("../probe.png"), "seal and scope")) exit;
 if (!vs_folder_probe(source.file_size(first.name) == largeSize && source.sha1(first.name) == first.sha1, "assembled file size and hash")) exit;
@@ -107,8 +109,29 @@ for (var i = 0; i < array_length(fixtures); i++)
     sprite_delete(spr);
     sprite_delete(disk);
 }
+var info = csm_chart_read_json(source, "info.json");
+var encore = vs_csm_encore_jacket(source, info.enc_data);
+var diskJacket = vs_csm_load_jacket(new CsmDiskChartSource(program_directory), "probe.png", true);
+if (!vs_folder_probe(sprite_exists(encore) && sprite_exists(diskJacket) && sprite_get_number(encore) == 2
+    && sprite_get_number(diskJacket) == 2 && sprite_get_width(encore) == sprite_get_width(diskJacket),
+    "installed and mounted loaders split animated jackets")) exit;
+sprite_delete(diskJacket);
+var candidates = {
+    exists: function(_name) { return _name == "jacket.gif" || _name == "jacket.png"; },
+    load_sprite: function(_name) { return _name == "jacket.gif" ? song_generic : song_plaudite; }
+};
+if (!vs_folder_probe(vs_csm_song_jacket(candidates, {}) == song_generic
+    && vs_csm_song_jacket(candidates, { jacket: "jacket.png" }) == song_plaudite,
+    "shared jacket resolver prefers the explicit name then GIF before PNG")) exit;
 run.phase = "playing";
-run.song = { chart_id: run.cid, jacket: song_generic };
+run.song = { chart_id: run.cid, is_custom: true, jacket: encore, bpm_display: "180", audio_id: sfx_startsong_2024 };
+run.jacket = encore;
+run.playbackBpm = vs_live_info_bpm(info);
+run.noteCount = 852;
+run.duration = 47;
+global.notecount = 5;
+global.song_shatter = false;
+global.loadaudio = music_chart_desparola;
 run.record = {};
 variable_struct_set(run.record, "score", 950000);
 global.song_id_last = -1;
@@ -121,6 +144,9 @@ if (variable_global_exists("csm_chart_resources"))
     if (!vs_folder_probe(array_length(files) == 1 && files[0] == "GLOBAL.Pulse.vsmpf", "discover extension sidecar")) exit;
 }
 if (!vs_folder_probe(vs_live_current_song() == run.song, "transition reads session song")) exit;
+if (!vs_folder_probe(vs_live_gameplay_bpm() == 120, "mounted base BPM takes precedence over the BACKSTAGE display BPM")) exit;
+if (!vs_folder_probe(vs_results_play_note_count() == 5 && vs_results_play_duration() == 47,
+    "mounted results use the attempt count and decoded audio length")) exit;
 vs_live_results_ready();
 var record = vs_live_results_record();
 if (!vs_folder_probe(run.phase == "results" && struct_get_fallback(record, "score", -1) == 950000, "results read prior score")) exit;
@@ -128,5 +154,11 @@ run.record = undefined;
 if (!vs_folder_probe(struct_get_fallback(vs_live_results_record(), "score", -1) == 0, "results with no prior score")) exit;
 vs_live_discard();
 if (!vs_folder_probe(csm_chart_active(run.cid) == undefined && !source.exists("opaque/blob.bin"), "unmount")) exit;
+global.song_list = [run.song];
+global.song_id_last = 0;
+var installedDuration = audio_sound_length(global.loadaudio);
+if (!vs_folder_probe(installedDuration != audio_sound_length(run.song.audio_id)
+    && vs_results_play_note_count() == 5 && vs_results_play_duration() == installedDuration,
+    "installed results use the attempt count and selected audio asset")) exit;
 show_debug_message("VS_FOLDER_PROBE PASS");
 game_end();

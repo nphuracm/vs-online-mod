@@ -34,6 +34,21 @@ function vs_live_current_song()
     return run == undefined ? global.song_list[global.song_id_last] : run.song;
 }
 
+// LoadSong uses the base BPM from info.json on disk. The catalog can send
+// a different display BPM for BACKSTAGE. Keep it out of hold-tick timing.
+function vs_live_info_bpm(_info)
+{
+    return vs_csm_bpm_real(struct_get_fallback(_info, "bpm_display", "120"));
+}
+
+function vs_live_gameplay_bpm()
+{
+    var run = vs_live_room_run();
+    if (run != undefined) return run.playbackBpm;
+    var song = global.song_shatter ? global.shatter_list[global.song_id_last] : vs_live_current_song();
+    return vs_csm_bpm_real(song.bpm_display);
+}
+
 function vs_live_score_target(_songIndex, _diff)
 {
     var run = vs_live_room_run();
@@ -157,7 +172,7 @@ function vs_live_mount(_path, _expected, _origin, _context, _done, _grant = "")
         path: _path, expected: _expected, grant: _grant, ranked: _origin == "menu" || _origin == "wp",
         account: vs_online_player_id(), server: vs_online_server_url(),
         context: _context, done: _done, phase: "staging", audio_name: "",
-        duration: 0, chart: undefined, source: new CsmMemoryChartSource(), cursor: 0, chunkOffset: 0, chunkBuffer: -1, received: 0,
+        duration: 0, playbackBpm: 120, chart: undefined, source: new CsmMemoryChartSource(), cursor: 0, chunkOffset: 0, chunkBuffer: -1, received: 0,
         manifest: undefined, jacket: -1, record: undefined,
         song: undefined, sha: "", noteCount: 0, install: false, restart: false, failedLaunch: false, returnRoom: room };
     global.vs_live_run = run;
@@ -369,6 +384,7 @@ function vs_live_stage(_run, _data)
     var source = _run.source;
     var info = csm_chart_read_json(source, "info.json");
     if (info == undefined) return "Download Play could not read the song info.";
+    _run.playbackBpm = vs_live_info_bpm(info);
     var chartName = struct_get_fallback(entry, "chart", "");
     var audioName = struct_get_fallback(entry, "audio", "");
     _run.chart = load_text_chart("", _run.diff, source, chartName, false);
@@ -548,6 +564,7 @@ function vs_live_results_ready()
     if (run == undefined) return;
     vs_live_drop_media(run);
     run.phase = "results";
+    vs_csm_play_log("Download Play results: " + run.cid + " / " + run.diff);
 }
 
 function vs_live_tick()
@@ -611,10 +628,12 @@ function vs_live_cleanup()
     vs_live_drop_media(run);
 }
 
-function vs_live_mark_restart()
+function vs_live_mark_restart(_reason)
 {
     var run = vs_live_room_run();
-    if (run != undefined) run.restart = true;
+    if (run == undefined || run.phase != "playing") return;
+    run.restart = true;
+    vs_csm_play_log("Download Play restart: " + _reason + " (" + run.cid + " / " + run.diff + ")");
 }
 
 function vs_live_fail_launch(_run)
@@ -636,4 +655,23 @@ function vs_live_run_duration(_fallbackAudio)
 {
     var run = vs_live_room_run();
     return run == undefined ? audio_sound_length(_fallbackAudio) : run.duration;
+}
+
+// Keep the stock results policy for official songs and shatters. For custom
+// songs use the attempt count, not the separate chart-stats or catalog count.
+function vs_custom_song_results(_song)
+{
+    return !global.song_shatter && struct_get_fallback(_song, "is_custom", false);
+}
+
+function vs_results_play_note_count()
+{
+    if (vs_custom_song_results(vs_live_current_song())) return global.notecount;
+    return LoadSongDataNoteCount(global.ch_load, global.df_load);
+}
+
+function vs_results_play_duration()
+{
+    var song = vs_live_current_song();
+    return vs_live_run_duration(vs_custom_song_results(song) ? global.loadaudio : song.audio_id);
 }

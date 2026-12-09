@@ -1,0 +1,50 @@
+[
+    {
+        "Entry": "gml_Object_cc_Create_0",
+        "Find": "currentms = cpos * 1000;",
+        "Value": "vs_playprobe = vs_playprobe_begin(notecount, lastnotems);\ncurrentms = cpos * 1000;",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_cc_Step_1",
+        "Find": "if (!created_indicator && !global.skip_fc_indicator",
+        "Value": "vs_playprobe_clock();\nif (!created_indicator && !global.skip_fc_indicator",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_obj_note_rendering_Step_0",
+        "Find": "handle_judgement_func(xpos, judgement, early, false, true, true, true, true, i);",
+        "Value": "if (i >= 4) vs_playprobe_bumper(\"press\", i, note, judgement, offset_ms);\nhandle_judgement_func(xpos, judgement, early, false, true, true, true, true, i);",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_obj_note_rendering_Step_0",
+        "Find": "handle_judgement_func(xpos, UnknownEnum.Value_0, distance >= 0, false, true, true, true, true, i);",
+        "Value": "if (i >= 4) vs_playprobe_bumper(\"press\", i, note, 0, offset_ms);\nhandle_judgement_func(xpos, UnknownEnum.Value_0, distance >= 0, false, true, true, true, true, i);",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_obj_note_rendering_Step_0",
+        "Find": "handle_judgement_func(xpos, judgement, false, note.type == UnknownEnum.Value_3, false, judgement == UnknownEnum.Value_4, false, false, i);",
+        "Value": "if (i >= 4 && judgement == 4 && note.type != 6) vs_playprobe_bumper(\"expire\", i, note, judgement, offset_ms);\nhandle_judgement_func(xpos, judgement, false, note.type == UnknownEnum.Value_3, false, judgement == UnknownEnum.Value_4, false, false, i);",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_obj_pressed_holds_Step_0",
+        "Find": "unlock_achievement(\"game_holdfailed\");",
+        "Value": "vs_playprobe_hold(i, note, offset_ms);\nunlock_achievement(\"game_holdfailed\");",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_cc_CleanUp_0",
+        "Value": "if (variable_instance_exists(id, \"vs_playprobe\")) vs_playprobe_write(vs_playprobe, currentms, done);",
+        "Type": 2,
+        "OnMiss": "Error"
+    }
+]
