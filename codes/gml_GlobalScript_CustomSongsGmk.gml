@@ -56,16 +56,32 @@ function vs_csm_mods_valid(_lines)
     return highestProxy < proxyCount;
 }
 
+// No sidecar is valid. An existing sidecar that cannot load is a separate result.
+function vs_csm_read_text_mods(_source, _diff)
+{
+    var name = csm_chart_mod_name(_source, _diff);
+    if (name == undefined) return { mods: undefined, error: "" };
+    if (csm_chart_playback_text_too_large(_source, name))
+        return { mods: undefined, error: "Chart modifier file exceeds 2 MiB: " + name };
+    try
+    {
+        var raw = _source.read_text(name);
+        if (raw != undefined)
+        {
+            var mods = vs_csm_parse_mod_lines(csm_chart_text_lines(raw));
+            if (mods != undefined) return { mods: mods, error: "" };
+        }
+    }
+    catch (_m) { vs_csm_play_log("vsm fail " + name + " " + string(_m)); }
+    return { mods: undefined, error: "Could not load chart modifiers: " + name };
+}
+
 function load_text_mods(path, diff, _source = undefined)
 {
     var source = _source == undefined ? new CsmDiskChartSource(path) : _source;
-    try
-    {
-        var lines = csm_chart_mod_lines(source, diff);
-        return lines == undefined ? undefined : vs_csm_parse_mod_lines(lines);
-    }
-    catch (_m) { vs_csm_play_log("vsm fail " + string(diff) + " " + string(_m)); }
-    return undefined;
+    var result = vs_csm_read_text_mods(source, diff);
+    if (result.error != "") vs_csm_play_log(result.error);
+    return result.mods;
 }
 
 function vs_csm_parse_mod_lines(lines)

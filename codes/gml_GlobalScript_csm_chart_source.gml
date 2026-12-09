@@ -29,9 +29,10 @@ function csm_chart_text_lines(_text)
 
 function csm_chart_read_json(_source, _name)
 {
-    if (!_source.exists(_name)) return undefined;
+    var text = csm_chart_read_playback_text(_source, _name);
+    if (text == undefined) return undefined;
     var value;
-    try { value = json_parse(_source.read_text(_name)); }
+    try { value = json_parse(text); }
     catch (_e) { return undefined; }
     return is_struct(value) ? value : undefined;
 }
@@ -52,9 +53,14 @@ function csm_chart_mod_name(_source, _diff)
 }
 
 // Bound text expansion in CSM. The mount also exposes larger files as raw bytes.
+function csm_chart_playback_text_too_large(_source, _name)
+{
+    return _source.kind == "memory" && _source.file_size(_name) > 2097152;
+}
+
 function csm_chart_read_playback_text(_source, _name)
 {
-    if (_source.kind == "memory" && _source.file_size(_name) > 2097152)
+    if (csm_chart_playback_text_too_large(_source, _name))
     {
         vs_csm_play_log("Text file exceeds the CSM playback limit: " + _name);
         return undefined;
@@ -332,4 +338,10 @@ function CsmMemoryChartSource(_sprite_loader = undefined) constructor
     };
 }
 
-global.csm_chart_resources = { version: 1, active: csm_chart_active };
+function csm_chart_uses_gamemaker_audio()
+{
+    return vs_live_use_gamemaker_audio();
+}
+
+global.csm_chart_resources = { version: 1, active: csm_chart_active,
+    uses_gamemaker_audio: csm_chart_uses_gamemaker_audio };

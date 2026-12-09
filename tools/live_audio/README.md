@@ -34,6 +34,8 @@ The bundled CSM exposes `global.csm_chart_resources.active(chart_id)` during gam
 
 The in-game data source supplies the same interface for installed charts and Download Play. It does not translate direct calls to GameMaker or operating system file functions.
 
+For audio controls, call `global.csm_chart_resources.uses_gamemaker_audio()` to read the active backend. If that method is absent, use the game setting.
+
 ## Build the Windows packages
 
 Build the image DLL from [the bundled source](../../vendor/csm-vfs-image/README.md). Build Reaver Engine with its Windows build script. Use the Custom Gimmicks checkout, not a copy from a local installation.
@@ -69,4 +71,4 @@ In an isolated game copy with VS Online applied, replace the pre-init Create eve
 
 ## Test text chart modifiers
 
-Apply the VS Online GML patches to an isolated game copy. Copy `fixtures/GimmickProbe/` beside `data.win`. Replace the pre-init Create event with `probe_gimmicks.gml`. Empty the Create, Step 1, Draw, and Clean Up events of `cc` for this probe. Read the `VS_GIMMICK_PROBE` results in the game log. The probe compares legacy beat ranges and section labels from disk and memory.
+Apply the VS Online GML patches to an isolated game copy. Copy `fixtures/GimmickProbe/` beside `data.win`. Replace the pre-init Create event with `probe_gimmicks.gml`. Empty the Create, Step 1, Draw, and Clean Up events of `cc` for this probe. Read the `VS_GIMMICK_PROBE` results in the game log. The probe compares legacy beat ranges and section labels from disk and memory. It also checks the errors from rejected sidecars and new modifier definitions after a retry.

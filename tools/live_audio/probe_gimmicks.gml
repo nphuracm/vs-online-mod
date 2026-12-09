@@ -80,6 +80,35 @@ if (!vs_gimmick_probe_assert(is_struct(legacyDisk) && is_struct(legacyRam)
     && json_stringify(legacyDisk.mods) == json_stringify(legacyRam.mods), "disk and RAM agree on legacy .vsm")) exit;
 if (!vs_gimmick_probe_assert(!vs_csm_mods_valid(["10(:12:0),1,linear,0,1,uialpha,-1"])
     && !vs_csm_mods_valid(["0:20000,1,linear,0,1,uialpha,-1"]), "bound legacy and plain ranges")) exit;
+var read = vs_csm_read_text_mods(mount, "FINALE");
+if (!vs_gimmick_probe_assert(read.error == "" && read.mods == undefined, "missing modifiers are allowed")) exit;
+
+// The selected sidecar takes precedence over GLOBAL even if it cannot load.
+var limits = new CsmMemoryChartSource();
+var good = buffer_load(legacyDir + "GLOBAL.vsm");
+var oversized = buffer_create(2097153, buffer_fixed, 1);
+var invalid = buffer_create(3, buffer_fixed, 1);
+buffer_write(invalid, buffer_text, "bad");
+if (!vs_gimmick_probe_assert(limits.add("GLOBAL.vsm", good, buffer_get_size(good), "")
+    && limits.add("ENCORE.vsm", oversized, buffer_get_size(oversized), "")
+    && limits.add("MIDDLE.vsm", invalid, buffer_get_size(invalid), "") && limits.seal(), "mount modifier limits fixture")) exit;
+var largeRead = vs_csm_read_text_mods(limits, "ENCORE");
+var invalidRead = vs_csm_read_text_mods(limits, "MIDDLE");
+var globalRead = vs_csm_read_text_mods(limits, "FINALE");
+if (!vs_gimmick_probe_assert(largeRead.mods == undefined && string_pos("2 MiB", largeRead.error) > 0
+    && invalidRead.mods == undefined && invalidRead.error != "" && globalRead.error == "" && is_struct(globalRead.mods),
+    "surface rejected sidecars and keep the fallback for an absent sidecar")) exit;
+limits.close();
+
+global.song_id_last = -1;
+global.ch_load = "GimmickProbe";
+global.vs_live_run = { phase: "playing", diff: "ENCORE", song: { chart_id: global.ch_load },
+    chart: { notes: [], mods: legacyRam } };
+var attempt = vs_live_chart(global.ch_load, "ENCORE");
+attempt.mods.mods[0].mi = 919;
+var replay = vs_live_chart(global.ch_load, "ENCORE");
+if (!vs_gimmick_probe_assert(!struct_exists(replay.mods.mods[0], "mi"), "retry uses fresh modifier definitions")) exit;
+global.vs_live_run = undefined;
 mount.close();
 show_debug_message("VS_GIMMICK_PROBE PASS");
 game_end();

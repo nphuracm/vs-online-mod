@@ -1856,7 +1856,7 @@
     {
         "Entry": "gml_Object_cc_CleanUp_0",
         "Value": "vs_live_cleanup(); csm_chart_clear_source();",
-        "Type": 3,
+        "Type": 2,
         "OnMiss": "Error"
     },
     {

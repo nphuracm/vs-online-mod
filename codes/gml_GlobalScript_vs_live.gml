@@ -362,24 +362,31 @@ function vs_live_mount_batch(_run, _data)
 
 function vs_live_stage(_run, _data)
 {
-    // The mount is complete. Playback uses the catalog's resource names.
+    // The server pins the chart and audio. Read song metadata and modifiers
+    // from the verified folder, just as the installed chart reader does.
     var entry = struct_get_fallback(_data, "entry", undefined);
     if (!is_struct(entry)) return "The server did not supply playback metadata.";
     var source = _run.source;
+    var info = csm_chart_read_json(source, "info.json");
+    if (info == undefined) return "Download Play could not read the song info.";
     var chartName = struct_get_fallback(entry, "chart", "");
     var audioName = struct_get_fallback(entry, "audio", "");
     _run.chart = load_text_chart("", _run.diff, source, chartName, false);
     if (array_length(_run.chart.notes) == 0) return "CSM could not load a playable chart.";
+    var mods = vs_csm_read_text_mods(source, _run.diff);
+    if (mods.error != "") return mods.error;
+    _run.chart.mods = mods.mods;
     var why = vs_live_prepare_audio(_run, audioName);
     if (why != "") return why;
     _run.sha = source.sha1(chartName);
     _run.noteCount = _data.noteCount;
     _run.song = vs_live_song_row(_data, _run.slot);
-    var cover = struct_get_fallback(entry, "jacket", "");
-    if (cover != "")
+    var cover = _run.slot == 3 ? vs_csm_encore_jacket(source, struct_get_fallback(info, "enc_data", undefined)) : undefined;
+    if (cover == undefined) cover = vs_csm_song_jacket(source, info);
+    if (cover != undefined)
     {
-        _run.jacket = source.load_sprite(cover, 1, false, true, 0, 0);
-        if (sprite_exists(_run.jacket)) _run.song.jacket = _run.jacket;
+        _run.jacket = cover;
+        _run.song.jacket = cover;
     }
     _run.install = _run.origin == "menu" && _data.canInstall == true;
     _run.grant = "";
@@ -478,7 +485,8 @@ function vs_live_chart(_cid, _diff)
 {
     var run = vs_live_room_run();
     if (run == undefined || run.phase != "playing" || run.song.chart_id != _cid || run.diff != _diff) return undefined;
-    return { notes: run.chart.notes, mods: load_text_mods("", run.diff, run.source) };
+    // Binding modifiers adds runtime fields. Give each retry its own copy.
+    return { notes: run.chart.notes, mods: run.chart.mods == undefined ? undefined : variable_clone(run.chart.mods) };
 }
 
 function vs_live_start_audio(_run)
