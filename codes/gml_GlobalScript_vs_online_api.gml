@@ -2,8 +2,7 @@
 // vs_online_api.gml — REST layer + identity + achievements + leaderboards
 //
 // The Async HTTP patch calls vs_http_on_async() after the stock coroutine hook.
-// Identity is a guest player minted by POST /api/v1/players; the playerId +
-// bearer token are persisted into the `vsonline` config file.
+// Signed-out play stays local. Reuse saved sessions without creating guests.
 //
 // COMPILER NOTE (important): the vsml loader compiles mod code with
 // Underanalyzer, which does NOT capture enclosing-function arguments or `var`
@@ -392,12 +391,17 @@ function vs_http_looks_json(_text)
 
 // Windows runners often put http_request bodies in a buffer, or fire
 // status=0 with result "0"/empty before the JSON string arrives.
+// A Download Play payload can be ~10 MB of base64. It must skip the per
+// character UTF-8 sanitiser, which would lock the game for minutes on a body
+// that size; that is what "live job" means here.
 function vs_http_live_job(_job)
 {
-    return string_starts_with(_job.path, "/api/v1/live/launch")
-        || (string_starts_with(_job.path, "/api/v1/lobbies/") && string_pos("/blind-round/", _job.path) > 0)
+    return (string_starts_with(_job.path, "/api/v1/lobbies/") && string_pos("/blind-round/", _job.path) > 0)
         || (string_starts_with(_job.path, "/api/v1/songs/")
-            && (string_pos("/live?difficulty=", _job.path) > 0 || string_pos("/live/files?revision=", _job.path) > 0));
+            && (string_pos("/live?difficulty=", _job.path) > 0 || string_pos("/live/files?revision=", _job.path) > 0))
+        // Tournament round mounts: /matches/<code>/rounds/<id>/live[/files].
+        || (string_starts_with(_job.path, "/api/v1/matches/")
+            && string_pos("/rounds/", _job.path) > 0 && string_pos("/live", _job.path) > 0);
 }
 
 function vs_http_async_text(_live = false)
@@ -965,21 +969,6 @@ function vs_http_finish(_job, _ok, _text, _status)
         }
         return;
     }
-    if (after == "create_player")
-    {
-        if (_ok && data != undefined && variable_struct_exists(data, "playerId") && variable_struct_exists(data, "token"))
-        {
-            var cfg = vs_online_get_config();
-            cfg.playerId = data.playerId;
-            cfg.token = data.token;
-            cfg.email = "";
-            if (variable_struct_exists(data, "name")) { cfg.name = data.name; }
-            if (variable_struct_exists(data, "avatar")) { cfg.avatar = data.avatar; }
-            vs_online_save_config();
-        }
-        if (cb != undefined) { cb(_ok, data); }
-        return;
-    }
     if (after == "refresh_me")
     {
         if (_ok && data != undefined)
@@ -1007,12 +996,7 @@ function vs_online_get_catalog_json(_path, _on_done, _timeout)
 // POST a JSON body; _on_done(ok, data, status).
 function vs_online_post_json(_path, _bodyStruct, _on_done)
 {
-    vs_online_post_json_ex(_path, _bodyStruct, _on_done, "");
-}
-
-function vs_online_post_json_ex(_path, _bodyStruct, _on_done, _after)
-{
-    vs_online_post_raw(_path, json_stringify(_bodyStruct), _on_done, _after);
+    vs_online_post_raw(_path, json_stringify(_bodyStruct), _on_done, "");
 }
 
 function vs_online_post_raw(_path, _bodyStr, _on_done, _after)
@@ -1074,11 +1058,6 @@ function vs_online_apply_me(_data)
         cfg.email = _data.email;
     }
     vs_online_save_config();
-}
-
-function vs_online_create_player(_on_done)
-{
-    vs_online_post_json_ex("/api/v1/players", { name: "" }, _on_done, "create_player");
 }
 
 // --- OAuth2 device flow (RFC 8628) + refresh token rotation -----------------
@@ -1318,7 +1297,8 @@ function vs_online_ensure_identity_step()
         vs_online_get_json("/api/v1/players/me", true, vs_online_ensure_identity_me);
         return;
     }
-    vs_online_create_player(vs_online_ensure_identity_created);
+    // Nothing to validate. Device sign-in will set the session when ready.
+    vs_online_ensure_identity_pop(false, undefined);
 }
 
 function vs_online_ensure_identity_refreshed(_ok, _data, _status)
@@ -1360,29 +1340,15 @@ function vs_online_ensure_identity_me(_ok, _data, _status)
         vs_online_ensure_identity_pop(false, _data);
         return;
     }
-    if (vs_online_is_account() || vs_http_num(_status, -1) == 403)
+    if (!vs_online_is_account() && vs_http_num(_status, -1) == 401)
     {
-        show_debug_message("VS Online: /me fail http=" + string(_status)
-            + " account=" + string(vs_online_is_account()) + " — not reminting");
-        vs_online_ensure_identity_pop(false, _data);
-        return;
+        // A revoked legacy guest must not be replaced with another guest.
+        vs_online_drop_identity();
     }
-    if (vs_http_num(_status, -1) == 401)
-    {
-        show_debug_message("VS Online: guest token 401 — mint new guest");
-        vs_online_create_player(vs_online_ensure_identity_created);
-        return;
-    }
-    show_debug_message("VS Online: /me fail http=" + string(_status) + " — not reminting");
     vs_online_ensure_identity_pop(false, _data);
 }
 
 function vs_online_ensure_identity_me_ok(_ok, _data)
-{
-    vs_online_ensure_identity_pop(_ok, _data);
-}
-
-function vs_online_ensure_identity_created(_ok, _data)
 {
     vs_online_ensure_identity_pop(_ok, _data);
 }
@@ -1709,6 +1675,7 @@ function vs_online_find_shatter_by_chart(_chartId)
 
 function vs_online_upload_chart(_songIndex, _difficulty, _score)
 {
+    if (vs_tournament_wp_active()) return;
     if (!vs_online_is_custom())
     {
         vs_online_score_log("skip custom-server off idx=" + string(_songIndex));

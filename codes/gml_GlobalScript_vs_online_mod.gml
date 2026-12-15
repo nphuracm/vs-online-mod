@@ -714,8 +714,8 @@ function vs_online_add_options()
 // --- account gate -----------------------------------------------------------
 //
 // Online features (web chart catalog, downloads, lobby, leaderboards,
-// achievements) require a signed-in ACCOUNT — a bare auto-minted guest can
-// only play already-downloaded charts. "Logged in" = an OAuth refresh token
+// achievements) require a signed-in account. Local charts still work
+// signed out. "Logged in" = an OAuth refresh token
 // (device flow) or an email (account) is present.
 function vs_online_identity_ready()
 {
@@ -840,7 +840,7 @@ function vs_online_init_on_probe(_conn)
 
 function vs_online_init_on_identity(_ok, _data)
 {
-    show_debug_message("VS Online: identity " + (_ok ? ("ok " + vs_online_player_id()) : "failed"));
+    show_debug_message("VS Online: identity " + (_ok ? ("ok " + vs_online_player_id()) : (vs_online_is_account() ? "failed" : "signed out")));
     if (instance_exists(o_st_handle))
     {
         o_st_handle.steamId = vs_online_player_id();
@@ -1410,5 +1410,8 @@ function vs_online_disable_custom()
 // Called from the patched send_packet while on the custom server.
 function vs_online_send_packet(_type, _buffer)
 {
+    // Tournament matches use their JSON REST/WS protocol, never the legacy
+    // Worldcross binary packet relay.
+    if (vs_tournament_wp_active()) return;
     vs_lobby_send_packet(_type, _buffer);
 }

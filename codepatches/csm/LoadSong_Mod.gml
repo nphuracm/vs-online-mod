@@ -104,4 +104,4 @@ if (!is_struct(chart) || !variable_struct_exists(chart, "notes") || !is_array(ch
 
 // Upstream 3.4.0 p1 dropped the per-load modOutputer dump (it rewrote
 // Gimmick_OutPut/*.vsm on every play); keep parity and skip it here too.
-vs_csm_play_log("LoadSong parsed notes=" + string(array_length(chart.notes)) + " mods=" + string(variable_struct_exists(chart, "mods") && chart.mods != undefined));
+vs_csm_play_log("LoadSong chart rows=" + string(array_length(chart.notes)) + " modsPresent=" + string(variable_struct_exists(chart, "mods") && chart.mods != undefined));

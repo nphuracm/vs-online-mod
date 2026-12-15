@@ -159,9 +159,9 @@ function vs_live_fetch(_id, _cid, _diff, _revision, _origin, _context, _done)
     return vs_live_mount(path, expected, _origin, _context, _done);
 }
 
-// A protected endpoint supplies the pin after checking its launch grant.
-// Ordinary catalog playback still verifies the pin supplied by its caller.
-function vs_live_mount(_path, _expected, _origin, _context, _done, _grant = "")
+// Mount one Download Play folder. Catalog access or per-chart scripted access is
+// checked on every request; tournament seats and blind rounds use their own grants.
+function vs_live_mount(_path, _expected, _origin, _context, _done)
 {
     if (vs_live_block_reason() != "" || vs_live_session() != undefined) return false;
     var path = _path;
@@ -169,7 +169,7 @@ function vs_live_mount(_path, _expected, _origin, _context, _done, _grant = "")
         path += "?difficulty=" + string_lower(_expected.difficulty)
             + "&revision=" + vs_online_url_encode(_expected.revision) + "&mount=1";
     var run = { sid: "", cid: "", diff: "", slot: -1, revision: "", origin: _origin,
-        path: _path, expected: _expected, grant: _grant, ranked: _origin == "menu" || _origin == "wp",
+        path: _path, expected: _expected, ranked: _origin == "menu" || _origin == "wp",
         account: vs_online_player_id(), server: vs_online_server_url(),
         context: _context, done: _done, phase: "staging", audio_name: "",
         duration: 0, playbackBpm: 120, chart: undefined, source: new CsmMemoryChartSource(), cursor: 0, chunkOffset: 0, chunkBuffer: -1, received: 0,
@@ -187,9 +187,7 @@ function vs_live_request_wanted()
 
 function vs_live_get(_run, _path, _done)
 {
-    var headers = { Accept: "application/json" };
-    if (_run.grant != "") variable_struct_set(headers, "X-Download-Play-Grant", _run.grant);
-    vs_http_request_path(_path, true, "GET", headers, "", method(_run, _done), true, "", 90000,
+    vs_http_request_path(_path, true, "GET", { Accept: "application/json" }, "", method(_run, _done), true, "", 90000,
         method(_run, vs_live_request_wanted));
 }
 
@@ -261,7 +259,7 @@ function vs_live_transfer_label(_run)
 
 function vs_live_fetch_files(_run)
 {
-    var request = _run.path + "/files?revision=" + vs_online_url_encode(_run.revision) + "&cursor=" + string(_run.cursor)
+    var request = _run.path + "/files?revision=" + vs_online_url_encode(_run.revision) + "&difficulty=" + string_lower(_run.diff) + "&cursor=" + string(_run.cursor)
         + "&offset=" + string(_run.chunkOffset) + "&size=" + string(_run.manifest.entries[_run.cursor].size);
     vs_live_get(_run, request, vs_live_files_done);
 }
@@ -405,7 +403,6 @@ function vs_live_stage(_run, _data)
         _run.song.jacket = cover;
     }
     _run.install = _run.origin == "menu" && _data.canInstall == true;
-    _run.grant = "";
     if (_run.origin == "menu")
         vs_online_get_my_chart_score("community/" + _run.cid, _run.diff, _run.sha, method(_run, vs_live_record_ready));
     return "";
@@ -511,15 +508,22 @@ function vs_live_start_audio(_run)
     var buf = _run.source.read_buffer(_run.audio_name);
     if (!buffer_exists(buf)) return false;
     var duration = 0;
+    var vfsVersion = csm_audio_vfs_version();
+    vs_csm_play_log("Download Play audio VFS load file=" + _run.audio_name + " version=" + string(vfsVersion));
     try
     {
         precise_audio_set_volume(global.op_music_volume);
-        duration = precise_audio_load_sound(buf, csm_audio_vfs_version());
+        duration = precise_audio_load_sound(buf, vfsVersion);
     }
     catch (_e) { vs_csm_play_log("Download Play: Custom audio load failed: " + string(_e)); }
     buffer_delete(buf);
-    if (!(duration > 0 && duration <= 600)) return false;
+    if (!(duration > 0 && duration <= 600))
+    {
+        vs_csm_play_log("Download Play audio VFS load rejected duration=" + string(duration));
+        return false;
+    }
     _run.duration = duration;
+    vs_csm_play_log("Download Play audio VFS loaded file=" + _run.audio_name + " duration=" + string(duration));
     return true;
 }
 
@@ -618,6 +622,7 @@ function vs_live_tick()
             && !instance_exists(o_transitionsong) && run.chart == undefined) vs_live_discard();
     }
     else if (run.origin == "blind") vs_blind_live_tick(run);
+    else if (run.origin == "tournament") vs_tournament_wp_live_tick(run);
 }
 
 function vs_live_cleanup()

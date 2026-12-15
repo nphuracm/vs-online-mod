@@ -1186,6 +1186,10 @@ function vs_lobby_confirm_ensure_autoplay(_force = false)
     if (!variable_instance_exists(id, "options")) return;
     var opts = variable_instance_get(id, "options");
     if (!is_array(opts)) return;
+    // Tournament rounds pin Autoplay to OFF on the server. Offering the row
+    // would let a player pick a setting the room silently overrides, so it is
+    // removed there — even when another mod supplied it.
+    var tournament = vs_tournament_wp_active();
     var keep = -1;
     var i = 0;
     while (i < array_length(opts))
@@ -1193,6 +1197,10 @@ function vs_lobby_confirm_ensure_autoplay(_force = false)
         if (!vs_lobby_confirm_opt_is_autoplay(opts[i]))
         {
             i++;
+        }
+        else if (tournament)
+        {
+            array_delete(opts, i, 1);
         }
         else if (keep < 0)
         {
@@ -1217,7 +1225,7 @@ function vs_lobby_confirm_ensure_autoplay(_force = false)
             }
         }
     }
-    if (keep < 0 && (_force || variable_global_exists("multiplayerLobby") && global.multiplayerLobby))
+    if (keep < 0 && !tournament && (_force || variable_global_exists("multiplayerLobby") && global.multiplayerLobby))
     {
         array_push(opts, { name: "Autoplay", type: 0, choices: ["OFF", "ON"], prop: [global, "op_autoplay"], key: ["system", "config", "autoplay", 0] });
     }
@@ -1661,6 +1669,11 @@ function vs_lobby_score_live()
 // leave the overlay on stale structs while UpdateScore writes the new ones.
 function vs_lobby_scoreboard_tick()
 {
+    if (vs_tournament_wp_active())
+    {
+        vs_tournament_wp_scoreboard_tick();
+        return;
+    }
     if (!instance_exists(o_st_handle) || !is_array(o_st_handle.lobbyMembers)) return;
     members = [];
     array_copy(members, 0, o_st_handle.lobbyMembers, 0, array_length(o_st_handle.lobbyMembers));
@@ -2892,10 +2905,10 @@ function vs_lobby_matchmake(_on_done)
 function vs_lobby_join(_code, _on_done)
 {
     var joinCode = vs_lobby_norm_code(_code);
-    vs_lobby_log("join start code=" + joinCode + " raw=" + string(_code) + " " + vs_lobby_flags());
+    vs_lobby_log("join start " + vs_lobby_flags());
     if (joinCode == undefined || string_length(joinCode) != 6)
     {
-        vs_lobby_log("join bad code raw=" + string(_code));
+        vs_lobby_log("join bad code");
         if (_on_done != undefined) { _on_done(false, undefined); }
         return;
     }
@@ -2928,7 +2941,7 @@ function vs_lobby_join(_code, _on_done)
             return;
         }
         global.vs_lobby_cb.join_busy = true;
-        vs_lobby_log("join POST /lobbies/join code=" + string(global.vs_lobby_cb.code));
+        vs_lobby_log("join POST /lobbies/join");
         // Do not write `{ code: ... }` here: vs_lobby_join's old `var code`
         // made vsml rewrite that key to self.code inside this anon.
         var body = {};

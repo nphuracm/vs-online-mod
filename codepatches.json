@@ -78,8 +78,14 @@
     },
     {
         "Entry": "gml_Object_obj_multiplayer_lobby_Create_0",
+        "Find": "debug(\"searching...\", string_upper(keyboard_string));",
+        "Value": "if (!vs_online_is_custom()) debug(\"Searching for lobby\");",
+        "Type": 1
+    },
+    {
+        "Entry": "gml_Object_obj_multiplayer_lobby_Create_0",
         "Find": "steam_lobby_list_request();",
-        "Value": "if (vs_online_is_custom()) { if (keyboard_check(vk_shift)) { vs_lobby_log(\"ui matchmake\"); vs_lobby_matchmake(); } else { vs_lobby_log(\"ui join code=\" + string_upper(keyboard_string)); vs_lobby_join(string_upper(keyboard_string)); } } else { steam_lobby_list_request(); }",
+        "Value": "if (vs_online_is_custom()) { if (keyboard_check(vk_shift)) { vs_lobby_log(\"ui matchmake\"); vs_lobby_matchmake(); } else { vs_tournament_link_resolve(string_upper(keyboard_string), undefined); } } else { steam_lobby_list_request(); }",
         "Type": 1
     },
     {
@@ -115,7 +121,7 @@
     {
         "Entry": "gml_Object_obj_multiplayer_lobby_Step_0",
         "Find": "if (!isReady)",
-        "Value": "if (instance_exists(vs_online_error)) exit; vs_lobby_dl_menu_sync(); if (!isReady)",
+        "Value": "if (vs_tournament_link_input() || vs_tournament_wp_step() || vs_tournament_wp_code_input()) exit;\nif (instance_exists(vs_online_error)) exit; vs_lobby_dl_menu_sync(); if (!isReady)",
         "Type": 1
     },
     {
@@ -145,9 +151,9 @@
         "OnMiss": "Error"
     },
     {
-        "Entry": "gml_Object_obj_multiplayer_lobby_Draw_64",
-        "Find": "draw_set_default();",
-        "Value": "if (instance_exists(vs_downloader_browser)) exit;\ndraw_set_default();",
+        "Entry": "gml_Object_obj_results_Create_0",
+        "Find": "max_combo = global.maxcombo;",
+        "Value": "vs_tournament_wp_result_create();\nmax_combo = global.maxcombo;",
         "Type": 1
     },
     {
@@ -163,6 +169,13 @@
         "Type": 0
     },
     {
+        "Entry": "gml_Object_obj_multiplayer_lobby_Draw_64",
+        "Find": "draw_set_default();",
+        "Value": "if (instance_exists(vs_downloader_browser)) exit;\nif (vs_tournament_wp_code_pending() || vs_tournament_wp_ui_active()) exit;\ndraw_set_default();",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
         "Entry": "gml_Object_obj_multiplayer_lobby_Draw_0",
         "Find": "draw_set_default();",
         "Value": "vs_lobby_draw0();\nexit;\ndraw_set_default();",
@@ -171,7 +184,7 @@
     {
         "Entry": "gml_Object_obj_multiplayer_waiting_room_Step_0",
         "Find": "if (steam_lobby_is_owner() && !transition)",
-        "Value": "if (vs_online_is_custom()) vs_lobby_wait_step();\nif (vs_lobby_is_owner() && !transition)",
+        "Value": "if (vs_tournament_wp_active() && vs_tournament_wp_wait_step()) exit;\nif (vs_online_is_custom()) vs_lobby_wait_step();\nif (vs_lobby_is_owner() && !transition)",
         "Type": 0
     },
     {
@@ -189,7 +202,7 @@
     {
         "Entry": "gml_Object_obj_multiplayer_waiting_room_Create_0",
         "Find": "send_packet(ReportScorePacket, ",
-        "Value": "if (vs_online_is_custom()) { vs_lobby_wait_begin(); vs_lobby_log(\"report_score pts=\" + string(global.currentscore) + \" flag=\" + string(flag)); } send_packet(ReportScorePacket, ",
+        "Value": "if (vs_tournament_wp_active()) vs_tournament_wp_result_create(); if (vs_online_is_custom()) { vs_lobby_wait_begin(); vs_lobby_log(\"report_score pts=\" + string(global.currentscore) + \" flag=\" + string(flag)); } send_packet(ReportScorePacket, ",
         "Type": 1
     },
     {
@@ -742,7 +755,7 @@
     {
         "Entry": "gml_Object_o_2023res_songwindow_Draw_0",
         "Find": "var members = o_st_handle.lobbyMembers;",
-        "Value": "var members = o_st_handle.lobbyMembers;array_sort(members, function(arg0, arg1){return vs_member_get_score(arg1) - vs_member_get_score(arg0);});",
+        "Value": "var members = o_st_handle.lobbyMembers;array_sort(members, function(arg0, arg1){var scoreDiff = vs_member_get_score(arg1) - vs_member_get_score(arg0);if (scoreDiff != 0) return scoreDiff;var orderDiff = struct_get_fallback(arg0, \"order\", 0) - struct_get_fallback(arg1, \"order\", 0);if (orderDiff != 0) return orderDiff;return string_compare(string(struct_get_fallback(arg0, \"id\", \"\")), string(struct_get_fallback(arg1, \"id\", \"\")));});",
         "Type": 1
     },
     {
@@ -937,6 +950,12 @@
         "Type": 0
     },
     {
+        "Entry": "gml_Object_o_score_updater_Create_0",
+        "Find": "    var flag = UnknownEnum.Value_1;",
+        "Value": "    if (vs_tournament_wp_active()) { vs_tournament_wp_send_score_update(); return; }\n    var flag = UnknownEnum.Value_1;",
+        "Type": 1
+    },
+    {
         "Entry": "gml_Object_o_score_updater_Step_0",
         "Value": "if (vs_online_is_custom()) vs_lobby_scoreboard_tick();",
         "Type": 2
@@ -944,7 +963,7 @@
     {
         "Entry": "gml_Object_o_score_updater_Step_0",
         "Find": "return (arg0.score != arg1.score) ? sign(arg0.score - arg1.score) : (arg0.order - arg1.order);",
-        "Value": "return (vs_member_get_score(arg0) != vs_member_get_score(arg1)) ? sign(vs_member_get_score(arg0) - vs_member_get_score(arg1)) : (arg0.order - arg1.order);",
+        "Value": "return vs_tournament_wp_scoreboard_compare(arg0, arg1);",
         "Type": 0
     },
     {
@@ -956,13 +975,13 @@
     {
         "Entry": "gml_Object_o_score_updater_Draw_64",
         "Find": "    var _score = members[i].score;",
-        "Value": "    var _score = vs_member_get_score(members[i]);",
+        "Value": "    var _score = vs_tournament_wp_leaderboard_value(members[i]);",
         "Type": 0
     },
     {
         "Entry": "gml_Object_o_score_updater_Draw_64",
         "Find": "        _score = _score - currentMember.score;",
-        "Value": "        _score = _score - (vs_online_is_custom() ? global.currentscore : vs_member_get_score(currentMember));",
+        "Value": "        _score = vs_tournament_wp_leaderboard_delta(members[i], currentMember);",
         "Type": 0
     },
     {
@@ -1391,13 +1410,13 @@
     {
         "Entry": "gml_GlobalScript_LoadSong",
         "Find": "instance_create_depth(room_width / 2, room_height / 2, -1000, cc,",
-        "Value": "vs_csm_play_log(\"LoadSong build hit=\" + string(hitcount) + \" count=\" + string(notecount));instance_create_depth(room_width / 2, room_height / 2, -1000, cc,",
+        "Value": "vs_csm_play_log(\"LoadSong build rows=\" + string(hitcount) + \" judgementCount=\" + string(notecount));instance_create_depth(room_width / 2, room_height / 2, -1000, cc,",
         "Type": 1
     },
     {
         "Entry": "gml_Object_cc_Create_0",
         "Find": "global.notecount = notecount;",
-        "Value": "vs_csm_play_log(\"cc create count=\" + string(notecount) + \" audio=\" + string(global.loadaudio) + \" gm=\" + string(global.op_use_gamemaker_audio));global.notecount = notecount;",
+        "Value": "vs_csm_play_log(\"cc create judgementCount=\" + string(notecount) + \" audioAssetId=\" + string(global.loadaudio) + \" liveVfs=\" + string(vs_live_room_run() != undefined) + \" gm=\" + string(global.op_use_gamemaker_audio));global.notecount = notecount;",
         "Type": 1
     },
     {
@@ -1784,7 +1803,7 @@
     {
         "Entry": "gml_Object_o_2023results_Create_0",
         "Find": "    upload_chart_score(global.song_id_last, global.df_load, acc_score);",
-        "Value": "    if (vs_online_is_custom()) vs_online_score_log(\"results enter idx=\" + string(global.song_id_last) + \" diff=\" + string(global.df_load) + \" pts=\" + string(acc_score) + \" \" + vs_online_score_play_flags());\n    upload_chart_score(global.song_id_last, global.df_load, acc_score);",
+        "Value": "    vs_tournament_wp_result_create();\n    if (vs_online_is_custom()) vs_online_score_log(\"results enter idx=\" + string(global.song_id_last) + \" diff=\" + string(global.df_load) + \" pts=\" + string(acc_score) + \" \" + vs_online_score_play_flags());\n    upload_chart_score(global.song_id_last, global.df_load, acc_score);",
         "Type": 1
     },
     {
@@ -1827,6 +1846,12 @@
     },
     {
         "Entry": "gml_Object_cc_Step_1",
+        "Value": "if (vs_tournament_playback_wait()) exit;",
+        "Type": 2,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_cc_Step_1",
         "Find": "global.op_use_gamemaker_audio)",
         "Value": "vs_live_use_gamemaker_audio())",
         "Type": 0,
@@ -1861,7 +1886,7 @@
     },
     {
         "Entry": "gml_Object_o_st_handle_Step_0",
-        "Value": "vs_http_tick(); vs_live_tick(); vs_download_play_tick(); vs_course_guard_run(); vs_course_outbox_tick();",
+        "Value": "vs_http_tick(); vs_live_tick(); vs_download_play_tick(); vs_tournament_link_tick(); vs_course_guard_run(); vs_course_outbox_tick();",
         "Type": 3,
         "OnMiss": "Error"
     },
@@ -2260,5 +2285,39 @@
         "Value": "if (vs_course_active())\n{\n    draw_set_halign(fa_left);\n    vs_course_text(x + 5, y + 32, o_2023results.showing_song_results ? \"Stage score\" : \"Course total\", c_white, 81);\n    draw_set_default();\n    exit;\n}\ndraw_text_outlined(x + 85, y + 31, \"Record\",",
         "Type": 1,
         "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_transitionsong_Create_0",
+        "Find": "global.transition_occuring = true;",
+        "Value": "global.transition_occuring = true;\nvar tournamentPlay = variable_global_exists(\"vs_tournament_wp_playing\") ? global.vs_tournament_wp_playing : undefined;\ntournament_launch_generation = vs_tournament_wp_active() && is_struct(tournamentPlay) ? struct_get_fallback(tournamentPlay, \"launchGeneration\", 0) : 0;",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_transitionsong_Create_0",
+        "Find": "finish_transition = function()\n{\n    room_goto(global.nr);",
+        "Value": "finish_transition = function()\n{\n    if (!vs_tournament_wp_transition_valid(tournament_launch_generation))\n    {\n        vs_tournament_wp_transition_cleanup();\n        global.transition_occuring = false;\n        exit;\n    }\n    room_goto(global.nr);",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_transitionsong_Alarm_0",
+        "Find": "call_later(3, time_source_units_seconds, _18_reveal);",
+        "Value": "call_later(3, time_source_units_seconds, function() { if (vs_tournament_wp_transition_valid(tournament_launch_generation)) _18_reveal(); });",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_transitionsong_Create_0",
+        "Find": "call_later(4, time_source_units_seconds, function()\n    {\n        play_se(_18impact);",
+        "Value": "call_later(4, time_source_units_seconds, function()\n    {\n        if (!vs_tournament_wp_transition_valid(tournament_launch_generation)) exit;\n        play_se(_18impact);",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_obj_main_menu_KeyRelease_8",
+        "Find": "game_end();",
+        "Value": "vs_tournament_wp_options_restore();\ngame_end();",
+        "Type": 1
     }
 ]

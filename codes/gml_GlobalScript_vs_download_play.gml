@@ -1,5 +1,5 @@
-// Scripted single-player counterpart to start_song. Supply a launch code or
-// { song_id, difficulty, revision? } for a song the account can already read.
+// Scripted single-player counterpart to start_song. Supply a chart ID and difficulty
+// for a chart that allows scripted play, or a chart the account can already read.
 // Like start_song, options include clear_room, fail_room and quit_room.
 // The return value means accepted; on_done(status, message) runs later.
 function vs_download_play(_chart, _options = {})
@@ -12,22 +12,20 @@ function vs_download_play(_chart, _options = {})
         || global.transition_occuring || vs_lobby_has_code())) why = "Download Play is busy.";
     if (why != "") { if (done != undefined) done("error", why); return false; }
     var path = "";
-    var code = "";
     var song_id = "";
     var difficulty = "";
     var revision = "";
-    if (is_string(_chart)) code = string_trim(_chart);
     if (is_struct(_chart))
     {
-        song_id = struct_get_fallback(_chart, "song_id", "");
+        song_id = struct_get_fallback(_chart, "chart_id", struct_get_fallback(_chart, "song_id", ""));
         difficulty = string_upper(vs_online_diff_api(struct_get_fallback(_chart, "difficulty", "")));
         revision = struct_get_fallback(_chart, "revision", "");
         if (is_string(song_id) && song_id != "" && vs_live_difficulty_slot(difficulty) >= 0)
             path = "/api/v1/songs/" + vs_online_url_encode(song_id);
     }
-    if (path == "" && (code == "" || string_length(code) > 128))
+    if (path == "")
     {
-        if (done != undefined) done("error", "Supply a launch code or a song ID and difficulty.");
+        if (done != undefined) done("error", "Supply a chart ID and difficulty.");
         return false;
     }
     var opts = struct_copy(_options);
@@ -36,7 +34,7 @@ function vs_download_play(_chart, _options = {})
     opts.quit_room = struct_get_fallback(opts, "quit_room", opts.fail_room) ?? opts.fail_room;
     var job = { opts: opts, done: done, phase: "settings", menu: undefined,
         sourceRoom: room, player: vs_online_player_id(), server: vs_online_server_url(),
-        code: code, detail: path, sid: song_id, diff: difficulty, revision: revision };
+        detail: path, sid: song_id, diff: difficulty, revision: revision };
     global.vs_programmatic_live = job;
     var launch = method(job, vs_download_play_begin);
     if (struct_get_fallback(opts, "skip_confirm", false)) launch(undefined);
@@ -89,25 +87,8 @@ function vs_download_play_begin(_unused)
     menu = undefined;
     phase = "resolving";
     var wanted = method(self, vs_download_play_current);
-    if (code != "")
-    {
-        vs_http_request_path("/api/v1/live/launch", true, "POST", "Content-Type: application/json\r\n",
-            json_stringify({ code: code }), method(self, vs_download_play_redeemed), true, "", undefined, wanted);
-        code = "";
-    }
-    else vs_http_request_path(detail, true, "GET", { Accept: "application/json" }, "",
+    vs_http_request_path(detail, true, "GET", { Accept: "application/json" }, "",
         method(self, vs_download_play_catalog), true, "", undefined, wanted);
-}
-
-function vs_download_play_redeemed(_ok, _data, _status)
-{
-    if (!vs_download_play_current()) return;
-    var grant = _ok && is_struct(_data) ? struct_get_fallback(_data, "grant", "") : "";
-    if (!is_string(grant) || grant == "")
-        vs_download_play_finish(self, "error", "This Download Play code is unavailable or expired.");
-    else if (!vs_live_mount("/api/v1/live/launch/mount", undefined, "script", self, vs_download_play_staged, grant))
-        vs_download_play_finish(self, "error", "Could not open Download Play.");
-    else phase = "staging";
 }
 
 function vs_download_play_catalog(_ok, _data, _status)

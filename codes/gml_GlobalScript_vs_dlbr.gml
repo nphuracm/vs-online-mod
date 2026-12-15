@@ -1955,9 +1955,10 @@ function vs_dlbr_detail_buttons()
         if (r.kind == 0 && is_struct(detail) && struct_get_fallback(detail, "liveRevision", "") != ""
             && is_struct(chart) && (!global.vs_dlbr_from_lobby || (vs_lobby_is_owner() && vs_lobby_wp_slot(chart.difficulty) >= 0)))
         {
-            var blind = global.vs_dlbr_from_lobby && struct_get_fallback(detail, "canBlindPlay", false) == true;
-            array_push(b, { id: blind ? "blind" : "live", label: blind ? "Blind Play" : "DLPlay",
-                disabled: (!global.vs_dlbr_from_lobby || blind) && vs_live_block_reason() != "" });
+            var blind = global.vs_dlbr_from_lobby && struct_get_fallback(chart, "allowBlindPlay", false) == true;
+            if (!global.vs_dlbr_from_lobby || blind)
+                array_push(b, { id: blind ? "blind" : "live", label: blind ? "Blind Play" : "DLPlay",
+                    disabled: (!global.vs_dlbr_from_lobby || blind) && vs_live_block_reason() != "" });
         }
         if (!r.downloaded) array_push(b, { id: "dl", label: "Get" });
         else if ((r.tracked && r.need > 0) || (!r.tracked && r.kind != 0)) array_push(b, { id: "dl", label: r.tracked ? "Update" : "Get" });

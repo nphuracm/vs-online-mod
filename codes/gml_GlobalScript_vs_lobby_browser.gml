@@ -69,8 +69,8 @@ function vs_lobby_browser_boot()
 function vs_lobby_browser_labels()
 {
     if (keyboard_check(vk_shift))
-        return ["Match", "Private", "Paste"];
-    return ["Match", "Host", "Join"];
+        return ["Match", "Private", "Paste", "Tournament"];
+    return ["Match", "Host", "Join", "Tournament"];
 }
 
 function vs_lobby_browser_set_status(_msg)
@@ -263,15 +263,18 @@ function vs_lobby_browser_do_top()
                     vs_lobby_browser_set_status("Clipboard needs a 6-char code.  剪贴板需6位房间码。");
                     return;
                 }
-                vs_lobby_log("ui browser paste join=" + clip);
                 st.busy = true;
-                vs_lobby_join(clip, vs_lobby_browser_after_enter);
+                vs_tournament_link_resolve(clip, vs_lobby_browser_after_enter);
             }
             else
             {
                 if (instance_exists(obj_multiplayer_lobby))
                     obj_multiplayer_lobby.do_multiplayer_lobby_button("joinlobby");
             }
+            break;
+        case 3:
+            if (!vs_lobby_browser_need_account()) return;
+            vs_tournament_wp_code_landing();
             break;
     }
 }
@@ -453,6 +456,14 @@ function vs_lobby_browser_step()
 function vs_lobby_draw0()
 {
     draw_set_default();
+    var ext = vs_tournament_extension();
+    if (is_struct(ext) && ext.draw_lobby()) return;
+    if (vs_tournament_wp_ui_active())
+    {
+        vs_tournament_wp_draw();
+        vs_lobby_draw0_status();
+        return;
+    }
     if (vs_lobby_lobby_id() <= 0)
     {
         if (vs_lobby_browser_active())
@@ -548,6 +559,7 @@ function vs_lobby_browser_draw()
 
     var st = vs_lobby_browser_st();
     vs_lobby_browser_clamp();
+    draw_set_font(global.default_font);
 
     // Downloader-like panel in room space (320x180).
     var pad = 3;
@@ -564,7 +576,7 @@ function vs_lobby_browser_draw()
     draw_set_color(make_color_rgb(48, 52, 60));
     draw_rectangle(bx, by, bx + bw, by + bh, true);
 
-    draw_set_font(fnt_monacovs);
+    draw_set_font(global.default_font);
     draw_set_halign(fa_left);
     draw_set_valign(fa_top);
     draw_set_color(make_color_rgb(80, 220, 230));
@@ -610,7 +622,7 @@ function vs_lobby_browser_draw()
     {
         draw_set_halign(fa_center);
         draw_set_color(make_color_rgb(80, 220, 230));
-        draw_set_font(fnt_monacovs);
+        draw_set_font(global.default_font);
         draw_text(mid_x, listTop + 28, st.busy ? "Working..." : "Loading rooms");
         draw_set_font(global.default_font);
         draw_set_color(make_color_rgb(180, 186, 196));
@@ -704,6 +716,7 @@ function vs_lobby_browser_draw()
 
     if (obj_multiplayer_lobby.entering_code)
     {
+        draw_set_font(global.default_font);
         draw_set_alpha(0.55);
         draw_set_color(c_black);
         draw_rectangle(0, 0, 320, 180, false);
@@ -711,6 +724,7 @@ function vs_lobby_browser_draw()
         draw_sprite(sp_multiplayer_entercode, 0, 135, 140);
         draw_set_color(c_white);
         draw_set_halign(fa_center);
+        draw_text_o(160, 127, vs_tournament_wp_code_pending() ? "Tournament code (8 characters)" : "Room code (6 characters)");
         draw_text_o(160, 141, string_upper(keyboard_string));
         draw_set_halign(fa_left);
     }

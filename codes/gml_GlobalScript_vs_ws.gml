@@ -151,7 +151,8 @@ function vs_ws_connect(_path, _token)
     {
         vs_ws_log("connect start failed " + vs_ws_url_redact(url) + " :" + string(ws.port) + " rc=" + string(rc));
         ws.lastError = "connect_start";
-        vs_lobby_ws_on_drop("connect_start");
+        if (vs_tournament_wp_active()) vs_tournament_wp_ws_drop("connect_start");
+        else vs_lobby_ws_on_drop("connect_start");
         return;
     }
     vs_ws_log("connecting " + vs_ws_url_redact(url) + " :" + string(ws.port) + " path=" + string(_path));
@@ -199,7 +200,7 @@ function vs_ws_mark_open(_why)
     if (was != 3)
     {
         vs_ws_log("open (" + string(_why) + ") " + vs_ws_url_redact(ws.url));
-        vs_lobby_send_q_flush();
+        if (!vs_tournament_wp_active()) vs_lobby_send_q_flush();
     }
 }
 
@@ -262,7 +263,8 @@ function vs_ws_handle_net_event()
         {
             vs_ws_log("connect failed " + vs_ws_url_redact(ws.url) + " ok=" + string(succeeded));
             ws.lastError = "connect_failed";
-            vs_lobby_ws_on_drop("connect_failed");
+            if (vs_tournament_wp_active()) vs_tournament_wp_ws_drop("connect_failed");
+            else vs_lobby_ws_on_drop("connect_failed");
         }
     }
     else if (type == network_type_connect)
@@ -282,7 +284,8 @@ function vs_ws_handle_net_event()
     else if (type == network_type_disconnect)
     {
         vs_ws_log("disconnected url=" + vs_ws_url_redact(ws.url));
-        vs_lobby_ws_on_drop("disconnect");
+        if (vs_tournament_wp_active()) vs_tournament_wp_ws_drop("disconnect");
+        else vs_lobby_ws_on_drop("disconnect");
     }
     else
     {
@@ -319,7 +322,8 @@ function vs_ws_dispatch_payload()
         buffer_copy(dataBuf, 0, dataSize, payload, 0);
     }
     buffer_seek(payload, buffer_seek_start, 0);
-    vs_online_on_ws_frame(opcode, payload);
+    if (vs_tournament_wp_active()) vs_tournament_wp_ws_frame(opcode, payload);
+    else vs_online_on_ws_frame(opcode, payload);
 }
 
 // --- send ------------------------------------------------------------------
@@ -346,8 +350,8 @@ function vs_ws_send_text(_str)
     var buf = buffer_create(nbytes + 1, buffer_fixed, 1);
     buffer_write(buf, buffer_string, _str);
     // 3-arg network_send_raw (vsml arity); default on WS sockets is binary.
-    // Control JSON from this client is unused; server text frames still arrive
-    // via message_type on receive. Send UTF-8 byte count, not character count.
+    // Send UTF-8 JSON payloads. WebSocket sockets use a binary data frame here.
+    // Send byte count, not characters.
     network_send_raw(ws.socket, buf, nbytes);
     buffer_delete(buf);
 }
