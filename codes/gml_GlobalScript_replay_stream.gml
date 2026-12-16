@@ -1,0 +1,137 @@
+/// Pull from retained history. A transport can also use replay_stream_range for per-peer recovery.
+function replay_stream_version() { return 3; }
+
+function replay_stream_install(_enabled = true) {
+    if (!variable_global_exists("replay_stream_serial")) {
+        global.replay_stream_serial = 0;
+        global.replay_rx = undefined;
+        global.replay_tx = undefined;
+    }
+    if (variable_global_exists("replay_stream_enabled") && global.replay_stream_enabled == _enabled) return;
+    global.replay_stream_enabled = _enabled;
+    if (!_enabled) {
+        replay_off_progress(replay_stream_progress);
+        replay_off_recorded(replay_stream_progress);
+        global.replay_tx = undefined;
+        return;
+    }
+    replay_on_progress(replay_stream_progress);
+    replay_on_recorded(replay_stream_progress);
+}
+
+function replay_stream_progress(_r) {
+    var _tx = global.replay_tx;
+    if (!is_struct(_tx) || _tx.source != _r) {
+        global.replay_stream_serial++;
+        _tx = {source: _r, session: _r.meta.created_ticks + ":" + string(global.replay_stream_serial),
+            next_frame: 0, last_us: 0, hello: false, finished: false, result: undefined};
+        global.replay_tx = _tx;
+    }
+    if (_r.sealed) _tx.result = _r.meta.result;
+    else if (_r.frames > 0 && (!is_struct(_tx.result) || _r.at(_r.frames - 1, 0) - _tx.last_us >= 50000)) {
+        _tx.result = replay_result("running", _r.frames);
+        _tx.last_us = _r.at(_r.frames - 1, 0);
+    }
+}
+
+function replay_stream_range(_session, _first) {
+    var _tx = global.replay_tx;
+    if (!is_struct(_tx) || _session != _tx.session) return undefined;
+    var _r = _tx.source;
+    if (_first == -1) return {version: 3, session: _session, kind: "hello", meta: variable_clone(_r.meta)};
+    if (!replay_uint(_first, _r.frames)) return undefined;
+    if (_first == _r.frames) {
+        if (!_r.sealed) return undefined;
+        return {version: 3, session: _session, kind: "finished", first: _first,
+            result: variable_clone(_r.meta.result), environment: variable_clone(_r.meta.final_environment),
+            data_win: _r.meta.sha256.data_win};
+    }
+    var _batch = replay_source_read(_r, _first);
+    _batch.version = 3;
+    _batch.session = _session;
+    _batch.kind = "frames";
+    _batch.result = variable_clone(_tx.result);
+    return _batch;
+}
+
+function replay_stream_poll() {
+    var _tx = global.replay_tx;
+    if (!is_struct(_tx) || _tx.finished) return undefined;
+    if (!_tx.hello) {
+        _tx.hello = true;
+        return replay_stream_range(_tx.session, -1);
+    }
+    var _r = _tx.source;
+    if (!_r.sealed && (_tx.next_frame >= _r.frames ||
+        (_r.frames - _tx.next_frame < 256 && _r.at(_r.frames - 1, 0) - _r.at(_tx.next_frame, 0) < 50000))) return undefined;
+    var _packet = replay_stream_range(_tx.session, _tx.next_frame);
+    if (_packet.kind == "finished") _tx.finished = true;
+    else _tx.next_frame += array_length(_packet.values) div 9;
+    return _packet;
+}
+
+function replay_stream_ingest(_p) {
+    try {
+        if (_p.version != 3 || !is_string(_p.session) || _p.session == "") return "invalid";
+        var _rx = global.replay_rx;
+        if (_p.kind == "hello") {
+            if (is_struct(_rx) && _rx.session == _p.session) return "duplicate";
+            if (replay_spectate_active() || is_struct(replay_peek_playback())) return "busy";
+            var _source = replay_source_open(_p.meta);
+            if (!is_struct(_source)) return "invalid";
+            global.replay_rx = {session: _p.session, source: _source, status: "live", result: undefined, needed: 0};
+            return "hello";
+        }
+        if (!is_struct(_rx) || _rx.session != _p.session) return "unknown";
+        var _r = _rx.source;
+        if (!replay_uint(_p.first, 1000000)) return "invalid";
+        if (_r.cancelled) return "aborted";
+        if (_r.sealed) return "duplicate";
+        if (_p.first > _r.frames) {
+            _rx.status = "gap";
+            _rx.needed = max(_rx.needed, _p.first + 1);
+            return "gap";
+        }
+        if (_p.kind == "finished") {
+            if (_p.first != _r.frames || _p.result.terminal_frame != _r.frames) return "invalid";
+            if (_p.result.reason != "clear" && _p.result.reason != "failed") {
+                _rx.status = "aborted";
+                replay_source_cancel(_r);
+                return "aborted";
+            }
+            if (replay_source_finish(_r, _p.result, _p.environment, _p.data_win) != "") return "invalid";
+            _rx.result = _r.meta.result;
+            _rx.status = "end";
+            return "end";
+        }
+        if (_p.kind != "frames" || !is_array(_p.values)) return "invalid";
+        var _n = array_length(_p.values) / 9;
+        if (_n < 1 || !replay_uint(_n, 256)) return "invalid";
+        if (_p.first + _n <= _r.frames) return "duplicate";
+        if (_p.first != _r.frames) {
+            _rx.status = "gap";
+            _rx.needed = max(_rx.needed, _p.first + _n);
+            return "gap";
+        }
+        var _result = variable_clone(_p.result);
+        if (!is_undefined(_result)) {
+            if (!is_struct(_result)) return "invalid";
+            var _keys = ["acrit", "crit", "great", "good", "miss", "max_combo", "combo", "ex_score", "acc_score", "health_ratio"];
+            for (var _k = 0; _k < array_length(_keys); _k++) {
+                if (!replay_number(variable_struct_get(_result, _keys[_k]))) return "invalid";
+            }
+        }
+        if (replay_source_append(_r, _p) != "") return "invalid";
+        _rx.result = _result;
+        _rx.status = _r.frames < _rx.needed ? "gap" : "live";
+        return "frames";
+    } catch (_err) {
+        return "invalid";
+    }
+}
+
+function replay_stream_build_resync_request() {
+    var _rx = global.replay_rx;
+    if (!is_struct(_rx)) return undefined;
+    return {version: 3, kind: "recovery", session: _rx.session, first: _rx.source.frames};
+}

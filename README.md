@@ -6,7 +6,7 @@
 
 ## 设计要点
 
-- **总开关**：设置里新增「Custom Server」选项。**关闭（默认）= 完全原版 Steam 行为**；开启 = 所有联网功能走自定义服务器。所有改动都经 `vs_online_is_custom()` 这一个动态 bool 门控。
+- **联网开关**：「Custom Server」默认关闭，联网功能使用 Steam。开启后使用自定义服务器。本地回放不需要登录。
 - **异步**：在 `oCoroutineManager` 的 HTTP 和 Networking 事件中保留原版协程钩子，再调用 VS Online 的事件处理函数。
 - **WebSocket**：GameMaker 原生 `network_socket_wss` / `network_socket_ws`（TLS 由 runner 做）。
 - **成绩隔离**：自定义服务器时使用带后缀的独立存档文件，不污染原版成绩。
@@ -87,6 +87,16 @@ vs-online-mod/
 ├── sprites/sp_icon_vs_local_0.png           # 首页按钮图标
 └── fonts/                     # CSM 的 CJK 点阵字体（FontReplacer）
 ```
+
+## 内置 ReplayMod 2
+
+VS Online 自带判定帧录制、回放、加密保存和播放速度控制。请移除独立版 ReplayMod 和 ReplayMod 2，再重新构建游戏。重复补丁会导致构建失败。
+
+正常打完或血条耗尽时，游戏自动把 VSR4 文件保存到存档目录的 `Replays/`。在主菜单选择 **Replay** 打开文件。在 **System Options → Replays** 设置加密。游戏不会自动上传回放。
+
+普通 Download Play 回放优先使用谱面和修饰文件哈希都一致的本地副本。没有匹配副本时，选择 **DOWNLOAD & PLAY** 请求原版本。服务器仍需授权。回放文件不包含歌曲资源。
+
+参阅[回放说明](docs/replay/README.md)和[构建及测试步骤](docs/replay/NOTES.md)。
 
 ## 内置 CSM（与上游同步）
 
@@ -183,6 +193,8 @@ VS Online 支持原版曲目、已安装的 CSM 曲目、普通与 Horizon 血�
 REST 用 **`https://`**。大厅用原生 **`wss://`**（默认与 REST 同主机）。Cloudflare Tunnel 源站可以是 `http://localhost`，公网走 HTTPS/WSS。本地明文可写 `"ws": "ws://127.0.0.1:8226"`。旧配置里的 `"ws": "http://…"` 会当成明文 `ws://`，走 Tunnel 的话请删掉 `ws` 或改成 `wss://`。
 
 ## 安装（测试）
+
+请使用支持 `codepatches.final.json` 和 `ExpectedMatches` 的 VSML-Cross。若加载器不复制 `raw/`，请将 `raw/ReplayModDependcies.dll`、`raw/replay_vfs.dll` 和 `raw/csm_vfs_image.dll` 放入游戏安装目录。
 
 1. 把本目录放入 `vsml/mods/` 下（路径 `vsml/mods/vs-online-mod/codepatches.json`）。升级时请移除旧版 mod 目录再复制。
 2. 若要用 Custom 引擎游玩自制谱，安装与游戏版本匹配、支持 CSM VFS 的 Reaver DLL。移除旧版 `Reaver-Engine` 插件目录（包含附加 GML 的版本）。如果不用 Reaver，请恢复游戏的原版原生扩展。

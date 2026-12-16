@@ -1,0 +1,214 @@
+[
+    {
+        "Entry": "gml_Object_obj_note_rendering_Step_0",
+        "Type": 2,
+        "Value": "\nif (!replay_phase(1)) exit;\n",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_obj_pressed_holds_Step_0",
+        "Type": 2,
+        "Value": "\nif (!replay_phase(2)) exit;\n",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_o_challengegauge_Step_0",
+        "Type": 2,
+        "Value": "\nif (!replay_phase(3)) exit;\n",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_obj_note_rendering_Step_0",
+        "Type": 0,
+        "Find": "input_lane_check(cc.lanes[i].input)",
+        "Value": "replay_input_held(i)",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_obj_pressed_holds_Step_0",
+        "Type": 0,
+        "Find": "input_lane_check(lane.input)",
+        "Value": "replay_input_held(i)",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_obj_note_rendering_Step_0",
+        "Type": 0,
+        "Find": "input_lane_check_pressed(lane.input)",
+        "Value": "replay_input_pressed(i)",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_obj_note_rendering_Step_0",
+        "Type": 0,
+        "Find": "input_bumper_check_pressed(lane.input)",
+        "Value": "replay_input_pressed(i)",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_obj_note_rendering_Step_0",
+        "Type": 0,
+        "Find": "handle_judgement_func(xpos,",
+        "Value": "replay_mark(i, lane.nextNote, note.type, 0, 0, note.ms);\n            handle_judgement_func(xpos,",
+        "ExpectedMatches": 6
+    },
+    {
+        "Entry": "gml_Object_obj_pressed_holds_Create_0",
+        "Type": 0,
+        "Find": "handle_judgement_normal(xpos,",
+        "Value": "replay_mark(arg0, arg1, note.type, 2, 0, note.holdEnd);\n        handle_judgement_normal(xpos,",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_obj_pressed_holds_Step_0",
+        "Type": 0,
+        "Find": "handle_judgement_normal(xpos, UnknownEnum.Value_0, true, true, global.op_hitsound_ticks",
+        "Value": "replay_mark(i, hold.j, note.type, 1, hold.piece, note.ms + hold.piece * note.msPerBeat);\n                handle_judgement_normal(xpos, UnknownEnum.Value_0, true, true, global.op_hitsound_ticks",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_obj_pressed_holds_Step_0",
+        "Type": 0,
+        "Find": "handle_judgement_normal(xpos, UnknownEnum.Value_4, false",
+        "Value": "replay_mark(i, hold.j, note.type, 1, hold.piece, note.ms + hold.piece * note.msPerBeat);\n                handle_judgement_normal(xpos, UnknownEnum.Value_4, false",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_obj_pressed_holds_Step_0",
+        "Type": 0,
+        "Find": "handle_judgement_normal(xpos, UnknownEnum.Value_0, true, true, true",
+        "Value": "replay_mark(i, hold.j, note.type, 2, 0, note.holdEnd);\n                handle_judgement_normal(xpos, UnknownEnum.Value_0, true, true, true",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_obj_pressed_holds_Step_0",
+        "Type": 0,
+        "Find": "handle_judgement_normal(xpos, UnknownEnum.Value_3, true",
+        "Value": "replay_mark(i, hold.j, note.type, 2, 0, note.holdEnd);\n                handle_judgement_normal(xpos, UnknownEnum.Value_3, true",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_obj_pressed_holds_Step_0",
+        "Type": 0,
+        "Find": "unlock_achievement(\"game_holdfailed\");",
+        "Value": "if (!replay_play_active()) unlock_achievement(\"game_holdfailed\");",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_GlobalScript_handle_judgement",
+        "Type": 3,
+        "Function": "handle_judgement",
+        "Value": "\nreplay_observe(arg0, arg1);\n",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_GlobalScript_handle_judgement",
+        "Type": 0,
+        "Find": "call_hitsound();",
+        "Value": "if (!global.replay_silent) call_hitsound();",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_GlobalScript_handle_judgement",
+        "Type": 0,
+        "Find": "with (o_combodisplay)",
+        "Value": "if (!global.replay_silent) with (o_combodisplay)",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_GlobalScript_handle_judgement",
+        "Type": 0,
+        "Find": "obj_judgement_display.hit(arg0);",
+        "Value": "if (!global.replay_silent) obj_judgement_display.hit(arg0);",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_GlobalScript_handle_judgement",
+        "Type": 0,
+        "Find": "o_judgement_ingame.hit(arg0);",
+        "Value": "if (!global.replay_silent) o_judgement_ingame.hit(arg0);",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_GlobalScript_handle_judgement",
+        "Type": 0,
+        "Find": "var _y = TARGET_Y_POS();",
+        "Value": "if (global.replay_silent) return;\n    var _y = TARGET_Y_POS();",
+        "ExpectedMatches": 2
+    },
+    {
+        "Entry": "gml_Object_obj_note_rendering_Step_0",
+        "Type": 0,
+        "Find": "o_judgement_ingame.create_hiterror_object(",
+        "Value": "if (!global.replay_silent) o_judgement_ingame.create_hiterror_object(",
+        "ExpectedMatches": 2
+    },
+    {
+        "Entry": "gml_Object_obj_note_rendering_Step_0",
+        "Type": 0,
+        "Find": "o_earlylate_display.hit(",
+        "Value": "if (!global.replay_silent) o_earlylate_display.hit(",
+        "ExpectedMatches": 2
+    },
+    {
+        "Entry": "gml_Object_o_challengegauge_Create_0",
+        "Type": 0,
+        "Find": "irandom(100)",
+        "Value": "replay_challenge_gauge_roll()",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_o_challengegauge_Step_0",
+        "Type": 0,
+        "Find": "instance_create_depth(0, 0, -10000, o_lifedepleted_tint);",
+        "Value": "if (replay_play_active()) {\n            global.replay_run.failed = true;\n            gauge = 0;\n            global.gauge_hp = 0;\n            exit;\n        }\n        global.replay_capture_failed = true;\n        instance_create_depth(0, 0, -10000, o_lifedepleted_tint);",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_cc_Step_1",
+        "Type": 0,
+        "Find": "delta_s = delta_ms / 1000;",
+        "Value": "delta_s = delta_ms / 1000;\nif (replay_play_active()) {\n    replay_schedule(delta_time);\n    if (global.replay_run.finished) exit;\n} else",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_cc_Step_1",
+        "Type": 0,
+        "Find": "global.song_id_last == 135",
+        "Value": "(!replay_play_active() && global.song_id_last == 135)",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_cc_Step_1",
+        "Type": 0,
+        "Find": "if (!done && currentms > exitSongTimeMS",
+        "Value": "if (!replay_play_active() && !done && currentms > exitSongTimeMS",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_cc_Step_1",
+        "Type": 0,
+        "Find": "input_lane_check(",
+        "Value": "replay_input_held_slot(",
+        "ExpectedMatches": 4
+    },
+    {
+        "Entry": "gml_Object_cc_Step_1",
+        "Type": 0,
+        "Find": "audio_resume_sound(playback);",
+        "Value": "if (!replay_play_active()) audio_resume_sound(playback);",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_cc_Step_2",
+        "Type": 2,
+        "Value": "\nif (replay_play_active() && !global.replay_executing) exit;\n",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_cc_Step_2",
+        "Type": 3,
+        "Value": "\nif (!replay_play_active()) replay_capture_commit();\n",
+        "ExpectedMatches": 1
+    }
+]

@@ -1675,7 +1675,7 @@ function vs_online_find_shatter_by_chart(_chartId)
 
 function vs_online_upload_chart(_songIndex, _difficulty, _score)
 {
-    if (vs_tournament_wp_active()) return;
+    if (replay_in_session() || vs_tournament_wp_active()) return;
     if (!vs_online_is_custom())
     {
         vs_online_score_log("skip custom-server off idx=" + string(_songIndex));
@@ -1697,6 +1697,7 @@ function vs_online_upload_chart(_songIndex, _difficulty, _score)
 // This lookup does not consume the current play or submit a score.
 function vs_online_play_score_target(_songIndex, _difficulty, _log = false)
 {
+    if (replay_in_session()) return undefined;
     var live = vs_live_score_target(_songIndex, _difficulty);
     if (live != undefined) return live;
     var shatter = variable_global_exists("song_shatter") && global.song_shatter;

@@ -757,6 +757,11 @@ function vs_online_has_fn(_name)
 
 function vs_online_conflict_why()
 {
+    if (vs_online_has_fn("replay_play_append_events") || vs_online_has_fn("replay_is_custom_chart")
+        || (variable_global_exists("vml_mods") && is_struct(global.vml_mods) && struct_exists(global.vml_mods, "replay_mod")))
+    {
+        return "VS Online 已内置回放功能，请移除独立 ReplayMod。\n\nVS Online includes ReplayMod 2. Remove standalone ReplayMod and rebuild.";
+    }
     if (vs_online_has_fn("betterWP_add_options"))
     {
         return "VS Online 与 betterWP 不兼容，请移除其一后重试。\n\nVS Online is incompatible with betterWP — please remove one of them and restart.";

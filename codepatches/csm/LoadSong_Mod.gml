@@ -24,7 +24,7 @@ else
         chartPath += "/";
     var vsSelected = undefined;
     var vsCustomMode = vs_online_is_custom();
-    if (vsCustomMode)
+    if (vsCustomMode || replay_in_session())
     {
         if (vs_course_active()) vsSelected = vs_course_song();
         else if (global.song_shatter) vsSelected = vs_online_find_shatter(global.song_id_last);
@@ -64,7 +64,7 @@ else
             vs_course_return("Could not read the stock chart: " + stage.name);
             return;
         }
-        if (vsCustomMode && is_struct(chart) && is_array(struct_get_fallback(chart, "notes", undefined))
+        if (vsCustomMode && !replay_in_session() && is_struct(chart) && is_array(struct_get_fallback(chart, "notes", undefined))
             && array_length(chart.notes) > 0)
             vs_stock_capture_play(vsSelected, arg0, arg1, filePath);
     }
@@ -86,7 +86,7 @@ else
             vs_course_return("Could not read the installed chart: " + stage.name);
             return;
         }
-        if (vsCustomMode && is_struct(vsSelected) && !vs_stock_row(vsSelected) && is_array(vs_stock_slots(arg0))
+        if (vsCustomMode && !replay_in_session() && is_struct(vsSelected) && !vs_stock_row(vsSelected) && is_array(vs_stock_slots(arg0))
             && is_struct(chart) && is_array(struct_get_fallback(chart, "notes", undefined))) {
             var actual = vs_csm_pick_diff_file(vs_csm_norm_dir(chartPath),arg1);
             if (is_struct(actual) && string_upper(actual.diff)==string_upper(arg1) && array_length(chart.notes)>0)

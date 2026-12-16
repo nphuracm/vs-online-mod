@@ -535,7 +535,7 @@
     {
         "Entry": "gml_GlobalScript_upload_score",
         "Find": "function upload_chart_score(arg0, arg1, arg2)\n{",
-        "Value": "function upload_chart_score(arg0, arg1, arg2)\n{\n    if (vs_online_is_custom()) { vs_online_score_log(\"upload_chart_score idx=\" + string(arg0) + \" diff=\" + string(arg1) + \" pts=\" + string(arg2)); vs_online_upload_chart(arg0, arg1, arg2); return; }",
+        "Value": "function upload_chart_score(arg0, arg1, arg2)\n{\n    if (replay_in_session()) return;\n    if (vs_online_is_custom()) { vs_online_score_log(\"upload_chart_score idx=\" + string(arg0) + \" diff=\" + string(arg1) + \" pts=\" + string(arg2)); vs_online_upload_chart(arg0, arg1, arg2); return; }",
         "Type": 1
     },
     {
@@ -1893,42 +1893,48 @@
     {
         "Entry": "gml_Object_obj_gameplayCamera_Step_0",
         "Find": "room_restart();",
-        "Value": "if (vs_course_active()) { vs_course_return(\"Run aborted: gameplay reset\"); exit; } vs_live_mark_restart(\"gameplay camera\"); room_restart();",
+        "Value": "if (vs_course_active()) { vs_course_return(\"Run aborted: gameplay reset\"); exit; } vs_gameplay_mark_restart(\"gameplay camera\"); room_restart();",
+        "ExpectedMatches": 1,
         "Type": 0,
         "OnMiss": "Error"
     },
     {
         "Entry": "gml_Object_cc_Step_1",
         "Find": "room_restart();",
-        "Value": "if (vs_course_retry()) exit;\n        vs_live_mark_restart(\"Quick Restart\");\n        room_restart();\n        exit;",
+        "Value": "if (vs_course_retry()) exit;\n        vs_gameplay_mark_restart(\"Quick Restart\");\n        room_restart();\n        exit;",
+        "ExpectedMatches": 1,
         "Type": 0,
         "OnMiss": "Error"
     },
     {
         "Entry": "gml_Object_obj_controllersettings_Step_0",
         "Find": "room_restart();",
-        "Value": "if (vs_course_active()) { vs_course_return(\"Run aborted: controller change\"); exit; } vs_live_mark_restart(\"controller settings\"); room_restart();",
+        "Value": "if (vs_course_active()) { vs_course_return(\"Run aborted: controller change\"); exit; } vs_gameplay_mark_restart(\"controller settings\"); room_restart();",
+        "ExpectedMatches": 1,
         "Type": 0,
         "OnMiss": "Error"
     },
     {
         "Entry": "gml_Object_obj_pausescreen_cursor_Step_0",
         "Find": "room_restart();",
-        "Value": "if (vs_course_retry()) exit; vs_live_mark_restart(\"legacy pause cursor\"); room_restart();",
+        "Value": "if (vs_course_retry()) exit; vs_gameplay_mark_restart(\"legacy pause cursor\"); room_restart();",
+        "ExpectedMatches": 1,
         "Type": 0,
         "OnMiss": "Error"
     },
     {
         "Entry": "gml_Object_obj_pausescreen_Step_0",
         "Find": "room_restart();",
-        "Value": "if (vs_course_retry()) exit; vs_live_mark_restart(\"legacy pause menu\"); room_restart();",
+        "Value": "if (vs_course_retry()) exit; vs_gameplay_mark_restart(\"legacy pause menu\"); room_restart();",
+        "ExpectedMatches": 1,
         "Type": 0,
         "OnMiss": "Error"
     },
     {
         "Entry": "gml_Object_o_2024pause_Step_0",
         "Find": "room_restart();",
-        "Value": "if (vs_course_retry()) exit; vs_live_mark_restart(\"pause menu\"); room_restart();",
+        "Value": "if (vs_course_retry()) exit; vs_gameplay_mark_restart(\"pause menu\"); room_restart();",
+        "ExpectedMatches": 1,
         "Type": 0,
         "OnMiss": "Error"
     },
@@ -2319,5 +2325,36 @@
         "Find": "game_end();",
         "Value": "vs_tournament_wp_options_restore();\ngame_end();",
         "Type": 1
+    },
+    {
+        "Entry": "gml_Object_initiategame_Create_0",
+        "ExternalFile": "replay/mod_init.gml",
+        "Type": 3,
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_obj_pre_init_Create_0",
+        "Find": "define_options();",
+        "ExternalFile": "replay/options_hook.gml",
+        "Type": 1,
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_o_newmenu_main_Create_0",
+        "ExternalFile": "replay/main_menu_button.gml",
+        "Type": 3,
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_cc_Create_0",
+        "ExternalFile": "replay/spawn_recorder.gml",
+        "Type": 3,
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_cc_CleanUp_0",
+        "ExternalFile": "replay/finalize_recording.gml",
+        "Type": 2,
+        "ExpectedMatches": 1
     }
 ]

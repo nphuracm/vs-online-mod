@@ -392,6 +392,7 @@ function vs_live_stage(_run, _data)
     _run.chart.mods = mods.mods;
     var why = vs_live_prepare_audio(_run, audioName);
     if (why != "") return why;
+    _run.chart_name = chartName;
     _run.sha = source.sha1(chartName);
     _run.noteCount = _data.noteCount;
     _run.song = vs_live_song_row(_data, _run.slot);
@@ -594,6 +595,11 @@ function vs_live_tick()
             return;
         }
     }
+    if (run.origin == "replay" && run.phase == "staging"
+        && (room != run.returnRoom || !instance_exists(run.context) || !vs_online_is_account())) {
+        vs_live_discard();
+        return;
+    }
     if (run.origin == "menu")
     {
         if (run.phase == "staging" && !instance_exists(vs_downloader_browser)) vs_live_discard();
@@ -630,11 +636,13 @@ function vs_live_cleanup()
     var run = vs_live_room_run();
     if (run == undefined) return;
     if (run.restart) { run.restart = false; return; }
-    vs_live_drop_media(run);
+    if (run.origin == "replay") vs_live_discard();
+    else vs_live_drop_media(run);
 }
 
-function vs_live_mark_restart(_reason)
+function vs_gameplay_mark_restart(_reason)
 {
+    if (instance_exists(cc)) replay_restart();
     var run = vs_live_room_run();
     if (run == undefined || run.phase != "playing") return;
     run.restart = true;
@@ -652,6 +660,12 @@ function vs_live_fail_launch(_run)
     {
         send_packet(ReportScorePacket, { score_: 0, flag: 1 });
         vs_lobby_dl_fail(why);
+    }
+    if (_run.origin == "replay") {
+        replay_clear_playback();
+        replay_context_exit();
+        replay_toast(why);
+        vs_live_discard();
     }
     room_goto(_run.returnRoom);
 }

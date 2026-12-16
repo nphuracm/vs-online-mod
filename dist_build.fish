@@ -26,6 +26,13 @@ if test (count $argv) -eq 1
     end
 end
 
+for file in codepatches.final.json codes/gml_GlobalScript_replay_api.gml raw/ReplayModDependcies.dll raw/replay_vfs.dll
+    if not test -s $mod_dir/$file
+        echo "dist_build: missing built-in replay component: $file" >&2
+        exit 1
+    end
+end
+
 set -l image_dll $mod_dir/raw/csm_vfs_image.dll
 if set -q _flag_image_dll
     set image_dll (realpath -- $_flag_image_dll)
