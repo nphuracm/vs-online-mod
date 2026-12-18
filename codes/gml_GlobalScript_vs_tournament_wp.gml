@@ -312,6 +312,9 @@ function vs_tournament_wp_receive(_frame)
     var matchStatus = string(struct_get_fallback(snapshot, "status", ""));
     if (matchStatus == "complete" || matchStatus == "cancelled")
     {
+        // Resolve the reason immediately instead of playing through the poll interval.
+        var attached = vs_tournament_link();
+        if (is_struct(attached) && attached.phase == "paired") attached.pollAt = 0;
         vs_tournament_wp_options_restore();
         vs_tournament_wp_cancel_countdown();
         vs_tournament_wp_drop_stage();
@@ -869,8 +872,10 @@ function vs_tournament_wp_start_round()
         {
             if (link.roundId != round.id || link.started) { link.interrupt("stale or duplicate launch"); return; }
             opts.decrypt_style = link.gaugeStyle;
+            opts.intro_mask = struct_get_fallback(link, "introMask", undefined);
             opts.fail_room = scene_multiplayer_lobby;
             opts.quit_room = scene_multiplayer_lobby;
+            link.seats = st.match.seats;
             link.started = true;
             link.launchTime = current_time;
             vs_lobby_log("sync launch samples=" + string(link.samples));
@@ -932,7 +937,20 @@ function vs_tournament_wp_submit_result()
     var st = vs_tournament_wp_state();
     var play = global.vs_tournament_wp_playing;
     var link = vs_tournament_link();
-    if (is_struct(link)) link.finish();
+    if (is_struct(link))
+    {
+        // A peer may fail on the final note after this seat enters the wait room.
+        link.card = { score: global.currentscore, acrit: global.count_acrit, crit: global.count_crit,
+            great: global.count_great, good: global.count_good, miss: global.count_miss };
+        st.waitRoundId = string(play.roundId);
+        if (global.failed || link.phase == "failed" || link.outcome == "depleted")
+        {
+            global.vs_tournament_wp_playing = undefined;
+            link.pollAt = 0;
+            return;
+        }
+        link.finish();
+    }
     var prefix = is_struct(link) ? "\"attemptId\":\"" + vs_online_json_esc(link.attemptId) + "\"," : "";
     var resultJson = "{" + prefix + "\"roundId\":\"" + vs_online_json_esc(play.roundId)
         + "\",\"requestId\":\"" + vs_online_json_esc(play.requestId)
@@ -995,7 +1013,8 @@ function vs_tournament_wp_result_done(_requestId, _ok, _data, _status)
         vs_lobby_log("tournament result rejected status=" + string(_status) + " data=" + string(_data));
         vs_tournament_wp_status("The server rejected the tournament result.");
         var link = vs_tournament_link();
-        if (is_struct(link) && link.matchCode == pending.code) link.interrupt("result rejected");
+        // The partner's depletion can cancel the match before our last result arrives.
+        if (is_struct(link) && link.matchCode == pending.code) link.pollAt = 0;
         return;
     }
     pending.attempts += 1;
@@ -1019,6 +1038,25 @@ function vs_tournament_wp_wait_step()
     var st = vs_tournament_wp_state();
     if (!instance_exists(obj_multiplayer_waiting_room)) return true;
     if (string(struct_get_fallback(st, "waitFinishedRoundId", "")) != "") return true;
+    var link = vs_tournament_link();
+    if (is_struct(link))
+    {
+        if (link.phase == "failed")
+        {
+            // The last note can end this seat's gameplay before the peer's
+            // depletion reaches us. Play the same native cue here once.
+            if (instance_exists(o_lifedepleted) || global.transition_occuring) return true;
+            if (!global.failed)
+            {
+                play_se(sfx_failsong);
+                instance_create_depth(0, 0, -10000, o_lifedepleted_tint);
+                instance_create_depth(160, 90, -10000, o_lifedepleted);
+                return true;
+            }
+            if (is_array(link.cards)) vs_tournament_wp_show_results(st, link.seats, link.roundId, link.cards, "");
+        }
+        if (link.phase != "cleared") return true;
+    }
     if (struct_get_fallback(st, "waitPollBusy", false) || current_time < struct_get_fallback(st, "waitPollAt", 0)) return true;
     st.waitPollBusy = true;
     st.waitPollCode = st.code;
@@ -1060,16 +1098,23 @@ function vs_tournament_wp_wait_poll_done(_ok, _data, _status)
     if (string(match.status) != "round_complete" && !(is_struct(vs_tournament_link()) && string(match.status) == "complete")) return;
     var round = vs_tournament_wp_current_round(match);
     if (!is_struct(round) || array_length(round.results) < 2 || !instance_exists(o_st_handle)) return;
+    vs_tournament_wp_show_results(st, match.seats, round.id, round.results, round.winnerPlayerId);
+}
+
+function vs_tournament_wp_show_results(st, seats, roundId, results, winnerId)
+{
+    if (!instance_exists(o_st_handle) || !instance_exists(obj_multiplayer_waiting_room)
+        || st.waitFinishedRoundId != "" || st.waitRoundId != string(roundId)) return;
     var members = [];
-    for (var i = 0; i < array_length(match.seats); i++)
+    for (var i = 0; i < array_length(seats); i++)
     {
-        var seat = match.seats[i];
+        var seat = seats[i];
         var result = undefined;
-        for (var j = 0; j < array_length(round.results); j++)
-            if (string(round.results[j].playerId) == string(seat.playerId)) result = round.results[j];
+        for (var j = 0; j < array_length(results); j++)
+            if (string(results[j].playerId) == string(seat.playerId)) result = results[j];
         if (!is_struct(result)) return;
         var member = { id: string(seat.playerId), steamID: string(seat.playerId), name: string(seat.name), order: i,
-            scoreFlag: result.clearType + 1, reportedScore: true, ready: 0, npc: false, is_winner: false };
+            judgements: result, scoreFlag: struct_get_fallback(result, "clearType", 0) + 1, reportedScore: true, ready: 0, npc: false, is_winner: false };
         vs_member_set_score(member, result.score);
         array_push(members, member);
     }
@@ -1077,7 +1122,7 @@ function vs_tournament_wp_wait_poll_done(_ok, _data, _status)
     var winnerIndex = -1;
     for (var k = 0; k < array_length(members); k++)
     {
-        if (string(members[k].id) == string(round.winnerPlayerId))
+        if (string(members[k].id) == string(winnerId))
         {
             winnerName = members[k].name;
             winnerIndex = k;
@@ -1089,7 +1134,7 @@ function vs_tournament_wp_wait_poll_done(_ok, _data, _status)
     o_st_handle.lobbyMembers = members;
     o_st_handle.currentMember = vs_lobby_find_member(st.localPlayerId);
     global.winner = winnerName;
-    st.waitFinishedRoundId = string(round.id);
+    st.waitFinishedRoundId = string(roundId);
     st.waitPollAt = current_time + 60000;
     play_se(sfx_songsel_beginsong);
     var transition = instance_create_depth(room_width / 2, room_height / 2, -1000, o_transition_diamond);

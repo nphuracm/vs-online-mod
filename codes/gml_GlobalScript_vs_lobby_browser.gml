@@ -457,7 +457,8 @@ function vs_lobby_draw0()
 {
     draw_set_default();
     var ext = vs_tournament_extension();
-    if (is_struct(ext) && ext.draw_lobby()) return;
+    vs_extension_drew_lobby = is_struct(ext) && ext.draw_lobby();
+    if (vs_extension_drew_lobby) return;
     if (vs_tournament_wp_ui_active())
     {
         vs_tournament_wp_draw();

@@ -1161,10 +1161,18 @@ function vs_dlbr_clip_text(_s, _maxw)
     return s + "..";
 }
 
-function vs_dlbr_draw()
+// A scripted list supplies presentation data only. Never instantiate the
+// browser or start search, install, score, or preview jobs from a snapshot.
+function vs_dlbr_draw_snapshot(_model)
 {
-    var cw = display_get_gui_width();
-    var ch = display_get_gui_height();
+    var render = method(_model, vs_dlbr_draw);
+    render(_model);
+}
+
+function vs_dlbr_draw(_snapshot = undefined)
+{
+    var cw = _snapshot == undefined ? display_get_gui_width() : _snapshot.canvasWidth;
+    var ch = _snapshot == undefined ? display_get_gui_height() : _snapshot.canvasHeight;
     var pad = 4;
     var bw = max(80, cw - pad * 2);
     var bh = max(60, ch - pad * 2);
@@ -1197,7 +1205,7 @@ function vs_dlbr_draw()
     draw_text(bx + bw - 6, by + 3, pg);
     draw_set_halign(fa_left);
 
-    vs_dlbr_draw_tabs(bx + 6, by + 14, bw - 12);
+    vs_dlbr_draw_tabs(bx + 6, by + 14, bw - 12, _snapshot);
 
     var listTop = by + 26;
     var listBot = by + bh - 24;
@@ -1225,9 +1233,10 @@ function vs_dlbr_draw()
     var st = vs_dlbr_clip_text(string(status), bw - 12);
     draw_set_color(make_color_rgb(120, 210, 140));
     draw_text(bx + 6, by + bh - 22, st);
-    vs_dlbr_draw_hints(bx + 6, by + bh - 12, bw - 12);
+    vs_dlbr_draw_hints(bx + 6, by + bh - 12, bw - 12, _snapshot);
 
-    if (detail_open) vs_dlbr_draw_detail();
+    if (detail_open) vs_dlbr_draw_detail(_snapshot);
+    if (_snapshot != undefined) return;
     if (updating) vs_dlbr_draw_dl_popup();
     if (searching) vs_dlbr_draw_search();
     if (backup_count > 0 && !updating) vs_dlbr_draw_live_prompt("Local chart files backed up", "Check Custom Songs/.vsolbak");
@@ -1377,9 +1386,15 @@ function vs_dlbr_draw_keychip(_x, _y, _key, _hint, _max)
     return _x + need;
 }
 
-function vs_dlbr_draw_hints(_x, _y, _w)
+function vs_dlbr_draw_hints(_x, _y, _w, _snapshot = undefined)
 {
     var right = _x + _w;
+    if (_snapshot != undefined)
+    {
+        for (var i = 0; i < array_length(_snapshot.keys); i++)
+            _x = vs_dlbr_draw_keychip(_x, _y, _snapshot.keys[i][0], _snapshot.keys[i][1], right);
+        return;
+    }
     if (searching)
     {
         _x = vs_dlbr_draw_keychip(_x, _y, "ENTER", "ok", right);
@@ -1399,9 +1414,9 @@ function vs_dlbr_draw_hints(_x, _y, _w)
     vs_dlbr_draw_keychip(_x, _y, "ESC", "back", right);
 }
 
-function vs_dlbr_draw_tabs(_x, _y, _w)
+function vs_dlbr_draw_tabs(_x, _y, _w, _snapshot = undefined)
 {
-    var names = ["SONG", "BACK", "SHTR", "PACK", "LOC"];
+    var names = _snapshot == undefined ? ["SONG", "BACK", "SHTR", "PACK", "LOC"] : _snapshot.tabs;
     var tx = _x;
     var i = 0;
     repeat (5)
@@ -1471,7 +1486,7 @@ function vs_dlbr_draw_bar(_x, _y, _w, _h, _idx)
     var web = (view == 0);
     var r = web ? rows[_idx] : local_rows[_idx];
     var isSel = (_idx == sel);
-    var mk = vs_dlbr_mark(r);
+    var mk = struct_exists(r, "marker") ? r.marker : vs_dlbr_mark(r);
     if (isSel)
     {
         draw_set_color(make_color_rgb(240, 210, 70));
@@ -1758,7 +1773,7 @@ function vs_dlbr_on_local_web(_ok, _data, _status)
 
 function vs_dlbr_detail_diff_visible(_diff)
 {
-    return _diff != "" && (!global.vs_dlbr_from_lobby || vs_online_diff_api(_diff) != "prelude");
+    return _diff != "" && (!variable_global_exists("vs_dlbr_from_lobby") || !global.vs_dlbr_from_lobby || vs_online_diff_api(_diff) != "prelude");
 }
 
 function vs_dlbr_detail_diff_list()
@@ -1911,6 +1926,7 @@ function vs_dlbr_on_chart_me(_ok, _data, _status)
 
 function vs_dlbr_detail_row()
 {
+    if (is_struct(self) && struct_exists(self, "canvasWidth")) return rows[sel];
     if (detail_local)
     {
         if (sel < 0 || sel >= array_length(local_rows)) return undefined;
@@ -2473,10 +2489,10 @@ function vs_dlbr_draw_fivedim(_fd, _x, _y, _w, _maxy)
     return row * 5;
 }
 
-function vs_dlbr_draw_detail()
+function vs_dlbr_draw_detail(_snapshot = undefined)
 {
-    var cw = display_get_gui_width();
-    var ch = display_get_gui_height();
+    var cw = _snapshot == undefined ? display_get_gui_width() : _snapshot.canvasWidth;
+    var ch = _snapshot == undefined ? display_get_gui_height() : _snapshot.canvasHeight;
     var fat = vs_dlbr_detail_fat();
     var isPack = vs_dlbr_is_pack(vs_dlbr_detail_row());
     var pw = min(fat ? 336 : 300, max(80, cw - 8));
@@ -2497,7 +2513,7 @@ function vs_dlbr_draw_detail()
     draw_set_color(make_color_rgb(80, 220, 230));
     draw_rectangle(px, py, px + pw, py + ph, true);
 
-    var btns = vs_dlbr_detail_buttons();
+    var btns = _snapshot == undefined ? vs_dlbr_detail_buttons() : _snapshot.buttons;
     var bn = array_length(btns);
     var startx = px + 6;
     var right = px + pw - 6;
@@ -2528,7 +2544,9 @@ function vs_dlbr_draw_detail()
     draw_set_color(make_color_rgb(28, 30, 36));
     draw_rectangle(jx, jy, jx + js, jy + js, false);
     var spr = vs_media_jacket(detail_id);
-    if (spr != -1 && sprite_exists(spr))
+    if (_snapshot != undefined && _snapshot.draw_jacket != undefined)
+        _snapshot.draw_jacket(jx, jy, js);
+    else if (spr != -1 && sprite_exists(spr))
     {
         draw_set_color(c_white);
         draw_set_alpha(1);

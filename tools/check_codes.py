@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Reject cross-file enum references in codes/.
+"""Keep global scripts in one VSML-Cross batch and reject cross-file enum references.
 
-VSML compiles codes/*.gml in filename order into one import group, so an enum is
-only visible to its own file and to files that sort after it. A reference from an
-earlier file compiles to an instance-variable read that only fails at runtime:
+VSML-Cross imports codes/*.gml in filename order, 64 files at a time.
+A call to a function in a later batch compiles as an instance-variable read.
+Enums are file-order dependent even within a batch. Both errors surface at runtime:
 
     Variable vs_course_browser.VS_COURSE_LAYOUT is not set before reading it.
 
@@ -15,6 +15,7 @@ import pathlib
 import re
 import sys
 
+IMPORT_BATCH_SIZE = 64  # VSML-Cross CodePatcher.Execute
 ENUM = re.compile(r'(?m)^\s*enum\s+([A-Za-z_]\w*)')
 MEMBER = r'\b%s\s*\.\s*([A-Za-z_]\w*)'
 
@@ -31,6 +32,12 @@ if not codes.is_dir():
 declared = {}
 problems = []
 files = sorted(codes.glob('*.gml'))
+scripts = [path for path in files if path.name.startswith('gml_GlobalScript_')]
+if len(scripts) > IMPORT_BATCH_SIZE:
+    problems.append(f'{len(scripts)} global scripts exceed the VSML-Cross batch limit of {IMPORT_BATCH_SIZE}. '
+                    'Combine related global scripts before building. '
+                    'Calls into a later batch can fail at startup.')
+
 texts = {path.name: path.read_text(encoding='utf-8', errors='replace') for path in files}
 
 for name, text in texts.items():
@@ -50,8 +57,8 @@ for name, text in texts.items():
                             f' — add a function accessor next to the enum')
 
 if problems:
-    print('check_codes: cross-file enum references break under VSML\'s filename-order compile:', file=sys.stderr)
+    print('check_codes: unsafe VSML-Cross import layout:', file=sys.stderr)
     print('\n'.join(problems), file=sys.stderr)
     sys.exit(1)
 
-print(f'check_codes: {len(declared)} enums, no cross-file references')
+print(f'check_codes: {len(scripts)}/{IMPORT_BATCH_SIZE} global scripts, no cross-file enum references')

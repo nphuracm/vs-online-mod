@@ -200,6 +200,12 @@
         "ExpectedMatches": 1
     },
     {
+        "Entry": "gml_Object_o_challengegauge_Step_2",
+        "Type": 2,
+        "Value": "\nif (replay_play_active() && !global.replay_executing) exit;\n",
+        "ExpectedMatches": 1
+    },
+    {
         "Entry": "gml_Object_cc_Step_2",
         "Type": 2,
         "Value": "\nif (replay_play_active() && !global.replay_executing) exit;\n",

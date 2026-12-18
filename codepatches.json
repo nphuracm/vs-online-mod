@@ -1,5 +1,37 @@
 [
     {
+        "Entry": "gml_Object_o_transitionsong_Create_0",
+        "Find": "diff_str = \"\";",
+        "Value": "var mounted = vs_live_room_run();\nvs_intro_mask = is_struct(mounted) ? struct_get_fallback(mounted, \"introMask\", undefined) : undefined;\nif (is_struct(vs_intro_mask))\n{\n    use_name = vs_intro_mask.name;\n    use_artist = vs_intro_mask.artist;\n}\ndiff_str = \"\";",
+        "Type": 1,
+        "ExpectedMatches": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_transitionsong_Alarm_0",
+        "Find": "char_obj_artist = [];",
+        "Value": "if (is_struct(vs_intro_mask))\n{\n    chart_designer = vs_intro_mask.designer;\n    jacket_designer = vs_intro_mask.jacketArtist;\n    diff_num = \"Level \" + vs_intro_mask.level;\n}\nchar_obj_artist = [];",
+        "Type": 1,
+        "ExpectedMatches": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_transitionjacket_Draw_64",
+        "Find": "if (global.obscure_info)",
+        "Value": "if (global.obscure_info || (instance_exists(o_transitionsong) && is_struct(o_transitionsong.vs_intro_mask)))",
+        "Type": 1,
+        "ExpectedMatches": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_2023res_songwindow_Draw_0",
+        "Find": "var members = o_st_handle.lobbyMembers;",
+        "Value": "if (is_struct(vs_tournament_link())) { vs_tournament_link_draw_results(); exit; }\n        var members = o_st_handle.lobbyMembers;",
+        "Type": 1,
+        "ExpectedMatches": 1,
+        "OnMiss": "Error"
+    },
+    {
         "Entry": "gml_Object_initiategame_Create_0",
         "ExternalFile": "mod_info.gml",
         "Type": 2
@@ -171,7 +203,7 @@
     {
         "Entry": "gml_Object_obj_multiplayer_lobby_Draw_64",
         "Find": "draw_set_default();",
-        "Value": "if (instance_exists(vs_downloader_browser)) exit;\nif (vs_tournament_wp_code_pending() || vs_tournament_wp_ui_active()) exit;\ndraw_set_default();",
+        "Value": "if (instance_exists(vs_downloader_browser)) exit;\nif ((variable_instance_exists(id, \"vs_extension_drew_lobby\") && vs_extension_drew_lobby) || vs_tournament_wp_code_pending() || vs_tournament_wp_ui_active()) exit;\ndraw_set_default();",
         "Type": 1,
         "OnMiss": "Error"
     },

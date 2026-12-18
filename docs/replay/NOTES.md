@@ -13,6 +13,12 @@ The [native extension repository](https://github.com/vivid-stasis-revival/vs-Rep
 The separate `replay_vfs.dll` calculates SHA-256 from GameMaker buffers with Windows Crypt32.
 To rebuild this DLL with MinGW-w64, run `make -B -C vendor/replay-vfs` from the mod directory.
 
+Before a manual build, run `python3 tools/check_codes.py` from the mod directory.
+VSML-Cross imports 64 files per batch.
+Keep all global scripts in the first batch.
+Otherwise, the compiler can turn a function call into an instance variable read.
+For example, this error can stop `obj_pre_init` before the game creates its window.
+
 The final patch pass sees the ordinary BugFix patches.
 If an assertion fails, examine the named entry before you change the count.
 
@@ -27,6 +33,11 @@ If an assertion fails, examine the named entry before you change the count.
 7. Release the key before you resume.
 8. Repeat with focus loss, gauge failure and a restart from the pause menu.
 9. After playback, make sure that ordinary play uses the original player settings.
+10. Record a CHARGE run at 240 FPS with consecutive hits at full health.
+11. Play it at 2× speed at 60 FPS and 240 FPS.
+12. Make sure that consecutive frames each start at the gauge cap after a full-health hit.
+13. Make sure that two hits in one frame can exceed the cap before End Step.
+14. Select ULTIMATE before you replay the CHARGE recording. Make sure that a miss uses the recorded CHARGE rules.
 
 The console shows the first divergence. The log includes the frame and ledger index.
 A consistent report means that the local simulation agreed with the recording.

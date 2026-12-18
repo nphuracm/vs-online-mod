@@ -480,6 +480,7 @@ function vs_live_start(_run, _options)
     if (_run == undefined || _run != vs_live_session() || _run.phase != "ready" || _run.audio_name == "" || vs_live_block_reason() != "") return false;
     _run.phase = "playing";
     _options.song = _run.song;
+    _run.introMask = struct_get_fallback(_options, "intro_mask", undefined);
     var style = struct_get_fallback(_options, "decrypt_style", global.decrypt_mode);
     var gauge = vs_live_gauge_is_course(style) ? vs_live_profile_gauge() : style;
     _options.decrypt_style = gauge;

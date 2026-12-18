@@ -102,7 +102,7 @@ function zip_mod_tree --inherit-variable scratch --argument-names tree folder ar
 end
 
 if not python3 $mod_dir/tools/check_codes.py
-    echo 'dist_build: codes/ has a cross-file enum reference; see the message above' >&2
+    echo 'dist_build: unsafe codes/ layout. See the error above.' >&2
     exit 1
 end
 

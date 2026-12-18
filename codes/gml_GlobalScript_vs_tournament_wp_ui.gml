@@ -215,6 +215,33 @@ function vs_tournament_wp_draw()
     }
     draw_set_color(c_white);
     draw_set_halign(fa_left);
+    if (is_struct(link) && struct_exists(link, "draw_interference")) link.draw_interference();
+}
+
+// Cooperative results have no winner. Use the two-seat panel's footer for
+// the judgement key and keep the ordinary Results detail toggle intact.
+function vs_tournament_link_draw_results()
+{
+    draw_set_font(global.default_font);
+    draw_set_halign(fa_left);
+    draw_set_valign(fa_top);
+    var members = o_st_handle.lobbyMembers;
+    var w = sprite_width - 6;
+    for (var i = 0; i < array_length(members); i++)
+    {
+        var m = members[i];
+        var row = y + 3 + i * 34;
+        draw_set_color(c_white);
+        draw_text(x + 3, row, truncate_string(m.name, w));
+        draw_text(x + 3, row + 10, format_score(vs_member_get_score(m)));
+        var counts = m.judgements;
+        var line = string(counts.acrit) + "/" + string(counts.crit) + "/" + string(counts.great)
+            + "/" + string(counts.good) + "/" + string(counts.miss);
+        draw_set_color(make_color_rgb(140, 231, 220));
+        draw_text_transformed(x + 3, row + 20, line, min(1, w / string_width(line)), 1, 0);
+    }
+    draw_set_color(c_white);
+    draw_text(x + 3, y + sprite_height - 13, "A.C/C/GR/GD/MS");
 }
 
 function vs_tournament_wp_draw_status(_y)

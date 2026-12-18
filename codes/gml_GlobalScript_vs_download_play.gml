@@ -37,7 +37,7 @@ function vs_download_play(_chart, _options = {})
         detail: path, sid: song_id, diff: difficulty, revision: revision };
     global.vs_programmatic_live = job;
     var launch = method(job, vs_download_play_begin);
-    if (struct_get_fallback(opts, "skip_confirm", false)) launch(undefined);
+    if (struct_get_fallback(opts, "full_confirm", false) || struct_get_fallback(opts, "skip_confirm", false)) launch(undefined);
     else job.menu = vs_song_preflight_create(launch, undefined, 0, "", method(job, vs_download_play_cancelled));
     return true;
 }
@@ -87,6 +87,12 @@ function vs_download_play_begin(_unused)
     menu = undefined;
     phase = "resolving";
     var wanted = method(self, vs_download_play_current);
+    if (struct_get_fallback(opts, "full_confirm", false))
+    {
+        var needArt = !is_struct(struct_get_fallback(opts, "intro_mask", undefined));
+        vs_download_play_describe(sid, diff, needArt, method(self, vs_download_play_catalog), revision);
+        return;
+    }
     vs_http_request_path(detail, true, "GET", { Accept: "application/json" }, "",
         method(self, vs_download_play_catalog), true, "", undefined, wanted);
 }
@@ -98,7 +104,53 @@ function vs_download_play_catalog(_ok, _data, _status)
     var cid = _ok && is_struct(_data) ? struct_get_fallback(_data, "chartId", "") : "";
     if (cid == "" || rev == "" || (revision != "" && revision != rev))
         vs_download_play_finish(self, "error", "This chart revision is unavailable for Download Play.");
-    else if (!vs_live_fetch(sid, cid, diff, rev, "script", self, vs_download_play_staged))
+    else if (struct_get_fallback(opts, "full_confirm", false))
+    {
+        var slot = vs_live_difficulty_slot(diff);
+        var selectable = struct_get_fallback(opts, "choose_difficulty", false);
+        var slots = vs_live_confirm_slots(_data, selectable ? 4 : 5);
+        if (!array_contains(slots, slot))
+        {
+            vs_download_play_finish(self, "error", "The selected difficulty is unavailable.");
+            return;
+        }
+        if (!selectable) slots = [slot];
+        var mask = struct_get_fallback(opts, "intro_mask", undefined);
+        var info = _data;
+        var jacketKey = struct_get_fallback(info, "coverKey", "");
+        if (is_struct(mask))
+        {
+            jacketKey = "";
+            info = { name: mask.name, artist: mask.artist, jacketArtist: mask.jacketArtist,
+                charts: [{difficulty: diff, difficultyDisplay: mask.level, noteDesigner: mask.designer}] };
+        }
+        var row = vs_live_confirm_song(info, getGenericSong(-1), slots);
+        row.jacket = is_struct(mask) ? song_obscured : song_generic;
+        phase = "settings";
+        revision = rev;
+        chartId = cid;
+        menu = vs_song_preflight_create(method(self, vs_download_play_confirm), row,
+            slot, jacketKey, method(self, vs_download_play_cancelled));
+        menu.lock_autoplay = true;
+        menu.options_panel_height -= 22;
+        menu.options_panel_y += 11;
+        var decorate = struct_get_fallback(opts, "on_menu", undefined);
+        if (decorate != undefined) decorate(menu);
+    }
+    else vs_download_play_stage(cid, rev);
+}
+
+function vs_download_play_confirm(_difficulty)
+{
+    if (!vs_download_play_current() || phase != "settings") return;
+    menu = undefined;
+    if (struct_get_fallback(opts, "choose_difficulty", false)) diff = string_upper(vs_online_diff_api(_difficulty));
+    vs_download_play_stage(chartId, revision);
+}
+
+function vs_download_play_stage(_cid, _rev)
+{
+    if (!vs_live_fetch(sid, _cid, diff, _rev, "script", self, vs_download_play_staged))
         vs_download_play_finish(self, "error", "Could not open Download Play.");
     else phase = "staging";
 }
@@ -115,11 +167,48 @@ function vs_download_play_staged(_run, _why)
     job.phase = "playing";
 }
 
+function vs_download_play_describe(_sid, _diff, _art, _callback, _revision = "")
+{
+    var request = { callback: _callback, player: vs_online_player_id(), server: vs_online_server_url(),
+        sid: _sid, diff: _diff, art: _art };
+    var cached = _revision != "" && vs_media_jacket("preview/" + _sid + "/" + _diff + "/" + _revision) != -1;
+    var path = "/api/v1/songs/" + vs_online_url_encode(_sid) + "/live?preview=1&difficulty="
+        + vs_online_url_encode(string_lower(_diff)) + (_art && !cached ? "&art=1" : "");
+    vs_online_get_json(path, true, method(request, vs_download_play_preview));
+}
+
+function vs_download_play_preview(_ok, _data, _status)
+{
+    if (!_ok || !is_struct(_data) || player != vs_online_player_id() || server != vs_online_server_url()
+        || struct_get_fallback(_data, "id", "") != sid || struct_get_fallback(_data, "liveRevision", "") == ""
+        || !array_contains(vs_live_confirm_slots(_data, 5), vs_live_difficulty_slot(diff)))
+    {
+        callback(false, undefined, _status);
+        return;
+    }
+    var key = "preview/" + sid + "/" + diff + "/" + _data.liveRevision;
+    var bytes = struct_get_fallback(_data, "cover", "");
+    if (art && bytes != "" && vs_media_jacket(key) == -1)
+    {
+        var buf = buffer_base64_decode(bytes);
+        if (buffer_exists(buf))
+        {
+            var spr = csm_vfs_image_load_sprite(buf, buffer_get_size(buf), 1, false, false, 0, 0);
+            buffer_delete(buf);
+            vs_media_remember_jacket(key, spr);
+        }
+    }
+    _data.cover = undefined;
+    _data.coverKey = art ? key : "";
+    callback(true, _data, _status);
+}
+
 function vs_download_play_tick()
 {
     // Optional mods can discover the API without depending on import order.
     if (!variable_global_exists("vs_download_play_api"))
-        global.vs_download_play_api = { launch: vs_download_play, busy: vs_download_play_busy, cancel: vs_download_play_cancel };
+        global.vs_download_play_api = { version: 2, describe: vs_download_play_describe,
+            draw_catalog: vs_dlbr_draw_snapshot, launch: vs_download_play, busy: vs_download_play_busy, cancel: vs_download_play_cancel };
     var job = vs_download_play_job();
     if (job == undefined) return;
     if (job.phase == "playing")

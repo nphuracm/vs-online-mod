@@ -68,12 +68,11 @@ function replay_context_enter(_m) {
     global.is_horizon_course = false;
     global.is_apocalypse_course = false;
     var _j = _m.settings.judge;
+    // End Step reads kill_judge from the recorded style, not the viewer's profile.
     var _style = {};
-    var _original = global.decrypt_mode;
-    var _fields = struct_get_names(_original);
-    for (var _k = 0; _k < array_length(_fields); _k++) {
-        var _field = _fields[_k];
-        variable_struct_set(_style, _field, variable_struct_get(_original, _field));
+    if (_j.gauge_index < array_length(global.decrypt_styles)) {
+        var _base = global.decrypt_styles[_j.gauge_index];
+        if (_base.name == _j.gauge_name) _style = variable_clone(_base);
     }
     _style.name = _j.gauge_name;
     _style.index = _j.gauge_index;

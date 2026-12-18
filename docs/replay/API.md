@@ -105,7 +105,8 @@ Song time can repeat or move backwards. Frame order never changes.
 
 The final VSML patches record the Step order on the original instances.
 Playback gates ordinary dispatch and invokes the same patched events in that order.
-The scheduler invokes the score event after each frame.
+For each recorded frame, the scheduler runs the score End Step and then the gauge End Step.
+The ledger observes gauge values after each judgement, before the gauge End Step applies the cap.
 The recorded ledger never supplies a judgement.
 The first mismatch stops playback.
 `replay_last_report()` returns the status, frame and first error.

@@ -1189,7 +1189,7 @@ function vs_lobby_confirm_ensure_autoplay(_force = false)
     // Tournament rounds pin Autoplay to OFF on the server. Offering the row
     // would let a player pick a setting the room silently overrides, so it is
     // removed there — even when another mod supplied it.
-    var tournament = vs_tournament_wp_active();
+    var tournament = vs_tournament_wp_active() || (variable_instance_exists(id, "lock_autoplay") && lock_autoplay);
     var keep = -1;
     var i = 0;
     while (i < array_length(opts))
