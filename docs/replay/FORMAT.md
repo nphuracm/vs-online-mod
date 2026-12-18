@@ -2,7 +2,8 @@
 
 The codec uses little-endian numbers and byte alignment.
 It accepts only VSR4. The file extension remains `.vsr`.
-The codec does not determine the API or message version.
+VSR4 carries Core 2 and Core 3 metadata. Core 3 stores the gauge descriptor in `settings.gauge`.
+The existing u16 phase field also holds phase 4 for HEXIMA.
 
 | Section | Encoding |
 | --- | --- |

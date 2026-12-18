@@ -39,6 +39,12 @@ If an assertion fails, examine the named entry before you change the count.
 13. Make sure that two hits in one frame can exceed the cap before End Step.
 14. Select ULTIMATE before you replay the CHARGE recording. Make sure that a miss uses the recorded CHARGE rules.
 
+15. Record a HEXIMA failure after a heal. Replay it at 2× speed and from a point after the heal.
+16. Compare the failure frame, HP and judgement totals with the recording.
+17. Record the second stage of a course with partial HP. Leave the course before playback.
+18. Compare the initial HP and the last judgement on a fatal chord.
+19. Repeat for classic, custom, Horizon and Apocalypse rules.
+
 The console shows the first divergence. The log includes the frame and ledger index.
 A consistent report means that the local simulation agreed with the recording.
 The report does not certify the client or the player.
@@ -90,7 +96,7 @@ The library does not contact VS Online.
 
 ## Current limits
 
-- The game rejects Horizon, Apocalypse, HEXIMA and course-specific gauges.
+- Core 2 lacks the rules for Horizon, Apocalypse and HEXIMA. These gauges require Core 3.
 - The recorder stores gameplay slots, not raw device events.
 - The settings list excludes unrelated player globals.
 - The scheduler does not reproduce cosmetic randomness or every visual modifier.

@@ -92,6 +92,8 @@ vs-online-mod/
 
 VS Online 自带判定帧录制、回放、加密保存和播放速度控制。请移除独立版 ReplayMod 和 ReplayMod 2，再重新构建游戏。重复补丁会导致构建失败。
 
+课程模式按单曲录制，每首歌保留开局时的实际血量。回放支持 COURSE、Horizon、Apocalypse、HEXIMA 和 VS Online 自定义血条。回放不推进课程进度。
+
 正常打完或血条耗尽时，游戏自动把 VSR4 文件保存到存档目录的 `Replays/`。在主菜单选择 **Replay** 打开文件。在 **System Options → Replays** 设置加密。游戏不会自动上传回放。
 
 普通 Download Play 回放优先使用谱面和修饰文件哈希都一致的本地副本。没有匹配副本时，选择 **DOWNLOAD & PLAY** 请求原版本。服务器仍需授权。回放文件不包含歌曲资源。

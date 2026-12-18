@@ -482,7 +482,7 @@ function vs_live_start(_run, _options)
     _options.song = _run.song;
     _run.introMask = struct_get_fallback(_options, "intro_mask", undefined);
     var style = struct_get_fallback(_options, "decrypt_style", global.decrypt_mode);
-    var gauge = vs_live_gauge_is_course(style) ? vs_live_profile_gauge() : style;
+    var gauge = _run.origin != "replay" && vs_live_gauge_is_course(style) ? vs_live_profile_gauge() : style;
     _options.decrypt_style = gauge;
     _options.gameplay_room = scene_gameplay;
     if (_run.origin == "menu" || _run.origin == "script")

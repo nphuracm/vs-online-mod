@@ -102,7 +102,7 @@ func Decode(data []byte) (*Recording, error) {
 	}
 	meta := decoder{rest: d.take(size)}
 	m, ok := meta.value(0).(Fields)
-	if !ok || meta.err != nil || len(meta.rest) != 0 || m.Num("core") != 2 {
+	if !ok || meta.err != nil || len(meta.rest) != 0 || (m.Num("core") != 2 && m.Num("core") != 3) {
 		return nil, errors.New("invalid metadata")
 	}
 	r := &Recording{m, make([]Frame, nf), make([]Entry, nj), make([][3]float64, nd), make([][5]float64, nc)}

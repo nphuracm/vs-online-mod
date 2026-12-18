@@ -19,8 +19,9 @@ function replay_play_start(_r, _policy) {
     };
     var _m = _r.meta;
     var _j = _m.settings.judge;
+    var _g = replay_gauge_resolve(_m);
     if (!is_struct(global.replay_context_saved) || _m.chart_fingerprint != replay_chart_fingerprint()
-        || _m.song.note_count != global.notecount || _j.gauge_active != instance_exists(o_challengegauge)) {
+        || _m.song.note_count != global.notecount || (_g.model != "none") != instance_exists(o_challengegauge)) {
         replay_diverge("gameplay context", _m.chart_fingerprint, replay_chart_fingerprint());
         return;
     }
@@ -28,14 +29,7 @@ function replay_play_start(_r, _policy) {
         if (_m.mapping[_i] != cc.lanes[_i].input) replay_diverge("lane mapping", _m.mapping[_i], cc.lanes[_i].input);
     }
     for (var _k = 0; _k < 5; _k++) cc.timings[_k] = _j.timings[_k];
-    if (_j.gauge_active) {
-        o_challengegauge.gauge = _j.gauge_start;
-        o_challengegauge.gain_amt = _j.gauge_gain;
-        o_challengegauge.loss_amt = _j.gauge_loss;
-        o_challengegauge.max_gauge = _j.gauge_max;
-        o_challengegauge.no_fail = _j.gauge_no_fail;
-        global.replay_hp_max = _j.gauge_max;
-    }
+    replay_gauge_start(_g);
 }
 
 function replay_play_set_speed(_speed) {
@@ -107,6 +101,7 @@ function replay_execute(_r, _s) {
             case 1: with (obj_note_rendering) event_perform(ev_step, ev_step_normal); break;
             case 2: with (obj_pressed_holds) event_perform(ev_step, ev_step_normal); break;
             case 3: with (o_challengegauge) event_perform(ev_step, ev_step_normal); break;
+            case 4: with (obj_noteNHHeal) event_perform(ev_step, ev_step_normal); break;
         }
         _order = _order div 10;
     }

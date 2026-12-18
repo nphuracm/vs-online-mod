@@ -16,6 +16,9 @@ Each message contains `version`, `session` and `kind`.
 - `finished` supplies the exclusive terminal frame, result, final environment and build hash.
 - `recovery` requests a range from `first`.
 
+Core 3 sends the gauge descriptor in `hello.meta.settings.gauge`.
+The frame order includes HEXIMA healing. Recovery uses the same initial HP and healing schedule.
+
 The sender retains the current session. Normal polling groups up to 256 frames or about 50 ms.
 For a new peer, request `replay_stream_range(session, -1)` for the initial metadata.
 Then request successive ranges from frame zero.

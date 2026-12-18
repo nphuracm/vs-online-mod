@@ -1,5 +1,5 @@
 function ReplayMeta() constructor {
-    core = 2;
+    core = 3;
     game = "";
     ruleset = "";
     environment = {};
@@ -54,18 +54,11 @@ function ReplayMeta() constructor {
             arcade_vice_level: 0
         },
         // 判定上下文：不同 gauge / 挑战会改变 cc.timings 和血量增减，失败局必须一起还原
+        gauge: replay_gauge_default(),
         judge: {
             has_context: false,
             blocking: "unknown",
-            timings: [35, 70, 110, 150, 200],
-            gauge_active: false,
-            gauge_name: "",
-            gauge_index: 0,
-            gauge_gain: 0,
-            gauge_loss: 0,
-            gauge_max: 100,
-            gauge_start: 100,
-            gauge_no_fail: false
+            timings: [35, 70, 110, 150, 200]
         }
     };
 

@@ -38,6 +38,20 @@ func (r *Recording) Validate() error {
 	if len(r.Frames) == 0 {
 		return errors.New("no frames")
 	}
+	limit := uint16(3)
+	if r.Meta.Num("core") == 3 {
+		g := r.Meta.Child("settings").Child("gauge")
+		if g.Num("version") != 1 {
+			return errors.New("unsupported gauge version")
+		}
+		switch g.Text("model") {
+		case "none", "standard", "course_classic", "course_delta", "horizon", "apocalypse":
+		case "hexima":
+			limit = 4
+		default:
+			return errors.New("unsupported gauge model")
+		}
+	}
 	var prev float64
 	for i, f := range r.Frames {
 		if !finite(f.US) || math.Trunc(f.US) != f.US || f.US < prev || f.US > 86400000000 || !finite(f.Song) || !finite(f.Offset) || !finite(f.Judge) || !(f.Rate > 0 && f.Rate <= 10) || f.Judge != f.Song-float64(f.Rate*f.Offset) || f.Slots >= 4096 || f.Lanes >= 1<<21 || f.Flags >= 16 {
@@ -47,7 +61,7 @@ func (r *Recording) Validate() error {
 		var seen uint
 		for order := f.Phases; order != 0; order /= 10 {
 			phase := order % 10
-			if phase < 1 || phase > 3 || seen&(1<<phase) != 0 {
+			if phase < 1 || phase > limit || seen&(1<<phase) != 0 {
 				return fmt.Errorf("invalid phase at frame %d", i)
 			}
 			seen |= 1 << phase

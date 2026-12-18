@@ -219,9 +219,15 @@ func Verify(r *Recording, c *Chart) error {
 	s := m.Child("settings")
 	judge := s.Child("judge")
 	mode := judge.Text("blocking")
+	revision := "/2"
+	active := judge.Num("gauge_active") != 0
+	if m.Num("core") == 3 {
+		revision = "/3"
+		active = s.Child("gauge").Text("model") != "none"
+	}
 	if (mode != "vanilla" && mode != "bugfix" && mode != "bugfix_legacy") ||
-		strings.TrimPrefix(m.Text("game"), "v") != "6.2.2.2" || m.Text("ruleset") != "vivid/"+m.Text("game")+"/"+mode+"/2" ||
-		judge.Num("gauge_active") != 0 || s.Num("autoplay") != 0 || s.Num("rate") != 1 ||
+		strings.TrimPrefix(m.Text("game"), "v") != "6.2.2.2" || m.Text("ruleset") != "vivid/"+m.Text("game")+"/"+mode+revision ||
+		active || s.Num("autoplay") != 0 || s.Num("rate") != 1 ||
 		s.Child("challenge").Num("soundscan_challenge") > 0 || len(r.Decisions) != 0 || m.Child("sha256").Text("mods") != "" {
 		return ErrUnsupported
 	}

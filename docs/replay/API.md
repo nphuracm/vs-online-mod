@@ -1,4 +1,4 @@
-# Replay core API 2
+# Replay core API 3
 
 The core processes an ordered sequence of complete gameplay frames.
 A source can grow during playback.
@@ -7,7 +7,7 @@ The core does not interpret files, network messages or encryption keys.
 
 ## Capture
 
-- `replay_api_version()` returns 2.
+- `replay_api_version()` returns 3.
 - `replay_on_progress(fn)` calls `fn(replay)` at capture start and after each frame.
 - `replay_on_recorded(fn)` calls `fn(replay)` after capture ends. This includes interruptions.
 - `replay_off_progress(fn)` and `replay_off_recorded(fn)` remove observers.
@@ -43,7 +43,31 @@ The file menu tries matching installed charts first.
 Only **DOWNLOAD & PLAY** starts a network request for the original revision.
 The game uses the current server and account.
 The Download Play session has the origin `replay` and does not submit scores.
-The recorder skips VS Online courses, tournament play and blind Download Play rounds.
+The recorder skips tournament play and blind Download Play rounds.
+Each course stage produces one replay. Playback uses the initial stage HP without opening a course session.
+
+## Gauge rules
+
+Core 3 puts gauge rules in `meta.settings.gauge`. The ruleset ends in `/3`.
+Version 1 uses `version`, `model`, `name`, `index`, `hp`, `max_hp`, `miss_chain`, `gain`, `loss`, `no_fail` and `kill_judge`.
+The model selects the algorithm. The name and index identify the style.
+A value of −1 disables `kill_judge`.
+The five signed deltas follow the ACRITICAL, CRITICAL, GREAT, GOOD and FAILED order.
+
+| Model | Rules |
+| --- | --- |
+| `none` | No gauge |
+| `standard` | Stock gain, loss, miss chain and challenge rules |
+| `apocalypse` | Gauge Step sets loss to `step_loss` and gain to zero. Soft hits take full damage. |
+| `horizon` | Stock Horizon uses `deltas` without a soft hit reduction. |
+| `hexima` | The gauge uses `deltas` and adds `heal` at each song time in the sorted `heal_ms` array. |
+| `course_classic` | VS Online applies standard rules and limits HP after each judgement. |
+| `course_delta` | VS Online applies `deltas` with `soft_multiplier` for soft hits. |
+
+The two VS Online models store initial HP, maximum HP and deltas in hundredths of a gauge point.
+They stop counting judgements at zero HP. All other models use gauge points.
+The ledger and result always use gauge points. Playback compares these observations with the simulation.
+Core 2 keeps its original `settings.judge` fields and ruleset. Playback rejects missing Horizon, Apocalypse or HEXIMA rules.
 
 ## Supply playback data
 
@@ -89,7 +113,7 @@ Both indices start at zero.
 | 5 | Four gameplay slots per plane |
 | 6 | Seven logical lanes per plane |
 | 7 | Flags: paused 1, unfocused 2, zero delta 4, gauge failure 8 |
-| 8 | Step order, least significant decimal digit first: notes 1, holds 2, gauge 3 |
+| 8 | Step order, least significant decimal digit first: notes 1, holds 2, gauge 3, HEXIMA healing 4 |
 
 Each input mask has three independent planes: held, pressed and released.
 The held plane occupies the low bits. Lane zero occupies the low bit in each plane.
@@ -107,6 +131,8 @@ The final VSML patches record the Step order on the original instances.
 Playback gates ordinary dispatch and invokes the same patched events in that order.
 For each recorded frame, the scheduler runs the score End Step and then the gauge End Step.
 The ledger observes gauge values after each judgement, before the gauge End Step applies the cap.
+Phase 4 runs all remaining heal objects once in that frame. Heal objects use the recorded clock and timing offset.
+A heal does not add a judgement to the ledger.
 The recorded ledger never supplies a judgement.
 The first mismatch stops playback.
 `replay_last_report()` returns the status, frame and first error.

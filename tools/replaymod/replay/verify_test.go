@@ -69,6 +69,24 @@ func TestIndependentVerification(t *testing.T) {
 	if err := Verify(r, c); err != nil {
 		t.Fatal(err)
 	}
+	meta["core"] = 3.0
+	meta["ruleset"] = "vivid/6.2.2.2/vanilla/3"
+	delete(meta.Child("settings").Child("judge"), "gauge_active")
+	g := Fields{"version": 1.0, "model": "none"}
+	meta.Child("settings")["gauge"] = g
+	if err := Verify(r, c); err != nil {
+		t.Fatal(err)
+	}
+	g["model"] = "hexima"
+	r.Frames[0].Phases = 4321
+	if err := Verify(r, c); err != ErrUnsupported {
+		t.Fatalf("gauge must not pass ordinary verification: %v", err)
+	}
+	g["model"] = "none"
+	if err := r.Validate(); err == nil {
+		t.Fatal("accepted a healing phase without HEXIMA")
+	}
+	r.Frames[0].Phases = 21
 	result["ex_score"] = 2.0
 	if err := Verify(r, c); err == nil {
 		t.Fatal("accepted forged score")

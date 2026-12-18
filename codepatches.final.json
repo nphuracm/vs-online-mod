@@ -1,5 +1,74 @@
 [
     {
+        "Entry": "gml_Object_cc_Create_0",
+        "Type": 0,
+        "Find": "if (global.decrypt_mode.index == 5)",
+        "Value": "if (!replay_in_session() && global.decrypt_mode.index == 5)",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_cc_Create_0",
+        "Type": 0,
+        "Find": "if (global.decrypt_mode.index == 10)",
+        "Value": "if (!replay_in_session() && global.decrypt_mode.index == 10)",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_cc_Create_0",
+        "Type": 0,
+        "Find": "if (global.decrypt_mode.index == 12)",
+        "Value": "if (!replay_in_session() && global.decrypt_mode.index == 12)",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_o_challengegauge_Create_0",
+        "Type": 0,
+        "Find": "if (global.decrypt_mode.name == \"HEXIMA\")",
+        "Value": "if (!replay_in_session() && global.decrypt_mode.name == \"HEXIMA\")",
+        "ExpectedMatches": 2
+    },
+    {
+        "Entry": "gml_Object_o_challengegauge_Create_0",
+        "Type": 0,
+        "Find": "var horiz = false;",
+        "Value": "if (replay_play_active() && replay_gauge_judge(arg0, arg1)) return;\n    var horiz = false;",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_o_challengegauge_Create_0",
+        "Type": 0,
+        "Find": "if (arg1 && !global.is_apocalypse_course)",
+        "Value": "if (arg1 && !global.is_apocalypse_course && !(replay_play_active() && global.replay_run.gauge.model == \"apocalypse\"))",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_o_challengegauge_Create_0",
+        "Type": 0,
+        "Find": "gauge += gauge_change;",
+        "Value": "gauge += gauge_change;\n    if (replay_play_active() && global.replay_run.course) replay_course_hp(gauge * 100);",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_o_challengegauge_Step_0",
+        "Type": 0,
+        "Find": "global.gauge_hp = gauge;",
+        "Value": "if (replay_play_active() && global.replay_run.gauge.model == \"apocalypse\") {\n    loss_amt = global.replay_run.gauge.step_loss;\n    gain_amt = 0;\n}\nglobal.gauge_hp = gauge;",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_GlobalScript_handle_judgement",
+        "Type": 2,
+        "Function": "handle_judgement",
+        "Value": "\nif (replay_play_active() && global.replay_run.depleted) return;\n",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_obj_noteNHHeal_Step_0",
+        "Type": 2,
+        "Value": "\nif (!replay_heal_phase()) exit;\n",
+        "ExpectedMatches": 1
+    },
+    {
         "Entry": "gml_Object_obj_note_rendering_Step_0",
         "Type": 2,
         "Value": "\nif (!replay_phase(1)) exit;\n",
@@ -161,7 +230,7 @@
         "Entry": "gml_Object_o_challengegauge_Step_0",
         "Type": 0,
         "Find": "instance_create_depth(0, 0, -10000, o_lifedepleted_tint);",
-        "Value": "if (replay_play_active()) {\n            global.replay_run.failed = true;\n            gauge = 0;\n            global.gauge_hp = 0;\n            exit;\n        }\n        global.replay_capture_failed = true;\n        instance_create_depth(0, 0, -10000, o_lifedepleted_tint);",
+        "Value": "if (replay_play_active()) {\n            global.replay_run.failed = true;\n            gauge = 0;\n            global.gauge_hp = 0;\n            exit;\n        }\n        if (!global.paused) global.replay_capture_failed = true;\n        instance_create_depth(0, 0, -10000, o_lifedepleted_tint);",
         "ExpectedMatches": 1
     },
     {

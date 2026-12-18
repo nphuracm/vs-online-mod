@@ -6,7 +6,7 @@ ReplayMod 2 按原始判定帧录制和回放 vivid/stasis。核心接口使用�
 
 - 游戏：vivid/stasis 6.2.2.2（Windows）。
 - 加载器：支持 `codepatches.final.json` 和 `ExpectedMatches` 的 VSML-Cross。
-- 核心 API：2。文件格式：VSR4。观战消息协议：3。旧版回放不再支持。
+- 核心 API：3。文件格式：VSR4。观战消息协议：3。支持血条参数完整的 Core 2 回放。
 
 请移除所有独立版 ReplayMod。使用 VS Online 的补丁和 `raw/` 下的 DLL。[安装说明](../../README.md)
 
@@ -55,4 +55,4 @@ ReplayMod 2 按原始判定帧录制和回放 vivid/stasis。核心接口使用�
 - [STREAM.md](STREAM.md)：观战消息、缓冲与历史补发。当前版本不发送观战数据。
 - [NOTES.md](NOTES.md)：构建、回归测试和离线 Go 工具。
 
-本版本暂不播放 Horizon、Apocalypse、HEXIMA 或依赖额外课程状态的血条。回放不会逐像素重现画面。
+课程按单曲录制，保留开局血量。支持 COURSE、Horizon、Apocalypse、VS Online 自定义血条及 HEXIMA 的定时回血。请先退出课程再播放。旧版 Core 2 缺少 Horizon、Apocalypse 和 HEXIMA 的血条参数，无法播放这些记录。回放不会逐像素重现画面。

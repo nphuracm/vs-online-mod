@@ -6,8 +6,8 @@ function replay_current_blocking() {
         ? "bugfix_legacy" : "bugfix";
 }
 
-function replay_ruleset() {
-    return "vivid/" + string(global.version_number) + "/" + replay_current_blocking() + "/2";
+function replay_ruleset(_core = 3) {
+    return "vivid/" + string(global.version_number) + "/" + replay_current_blocking() + "/" + string(_core);
 }
 
 function replay_environment() {
@@ -67,19 +67,20 @@ function replay_context_enter(_m) {
     global.soundscan_arcade_vice_level = _m.settings.challenge.arcade_vice_level;
     global.is_horizon_course = false;
     global.is_apocalypse_course = false;
-    var _j = _m.settings.judge;
-    // End Step reads kill_judge from the recorded style, not the viewer's profile.
+    var _g = replay_gauge_resolve(_m);
     var _style = {};
-    if (_j.gauge_index < array_length(global.decrypt_styles)) {
-        var _base = global.decrypt_styles[_j.gauge_index];
-        if (_base.name == _j.gauge_name) _style = variable_clone(_base);
+    if (_g.index < array_length(global.decrypt_styles)) {
+        var _base = global.decrypt_styles[_g.index];
+        if (_base.name == _g.name) _style = variable_clone(_base);
     }
-    _style.name = _j.gauge_name;
-    _style.index = _j.gauge_index;
-    _style.gauge = _j.gauge_active;
-    _style.gain = _j.gauge_gain;
-    _style.loss = _j.gauge_loss;
+    _style.name = _g.name;
+    _style.index = _g.index;
+    _style.gauge = _g.model != "none";
+    _style.gain = _g.gain;
+    _style.loss = _g.loss;
     _style.bossfx = false;
+    if (struct_exists(_style, "kill_judge")) variable_struct_remove(_style, "kill_judge");
+    if (_g.kill_judge >= 0) _style.kill_judge = _g.kill_judge;
     global.decrypt_mode = _style;
 }
 

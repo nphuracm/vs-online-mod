@@ -20,7 +20,9 @@ function replay_sample() {
 /// Record the actual engine dispatch order, not an assumed instance order.
 function replay_phase(_phase) {
     if (replay_play_active()) return global.replay_executing;
-    if (global.paused || !is_struct(global.replay_recording) || global.replay_capture_failed) return true;
+    if (!is_struct(global.replay_recording)) return true;
+    if (global.replay_capture_failed && _phase != 4) return false;
+    if (global.paused && _phase != 4) return true;
     var _order = global.replay_phase_order;
     if (_order == 0) {
         global.replay_frame_us = get_timer() - global.replay_start_us;
@@ -29,11 +31,23 @@ function replay_phase(_phase) {
         global.replay_frame_rate = cc.song_speed;
         global.replay_frame_offset = global.op_timing_offset;
     }
-    global.replay_phase_order = _order + _phase * (_order == 0 ? 1 : (_order < 10 ? 10 : 100));
+    global.replay_phase_order = _order + _phase * (_order == 0 ? 1 : (_order < 10 ? 10 : (_order < 100 ? 100 : 1000)));
+    return true;
+}
+
+function replay_heal_phase() {
+    if (replay_play_active()) return global.replay_executing;
+    if (!is_struct(global.replay_recording)) return true;
+    if (global.replay_capture_failed && global.replay_phase_order == 0) return true;
+    if (!global.replay_heal_seen) {
+        replay_phase(4);
+        global.replay_heal_seen = true;
+    }
     return true;
 }
 
 function replay_capture_commit() {
+    global.replay_heal_seen = false;
     var _r = global.replay_recording;
     if (!is_struct(_r)) return;
     var _order = global.replay_phase_order;
@@ -54,6 +68,7 @@ function replay_capture_commit() {
     var _ms = _order == 0 ? cc.currentms : global.replay_frame_ms;
     _r.append(_us, _ms, _ms - _offset * _rate, _rate, _offset, global.replay_slots, global.replay_lanes, _flags, _order);
     if (instance_exists(o_challengegauge)) global.replay_last_hp = o_challengegauge.gauge;
+    if (global.replay_capture_failed) _r.failure_snapshot = replay_result("failed", _r.frames);
     replay_progress(_r);
 }
 
@@ -81,9 +96,10 @@ function replay_begin_recording() {
     global.replay_restart_pending = false;
     global.replay_phase_order = 0;
     global.replay_capture_failed = false;
+    global.replay_heal_seen = false;
 
     var _live = vs_live_room_run();
-    if (vs_course_active() || vs_tournament_wp_active()
+    if (vs_tournament_wp_active()
         || (is_struct(_live) && (_live.origin == "blind" || _live.origin == "tournament"))) return;
     if (global.op_autoplay) {
         return;
@@ -120,23 +136,9 @@ function replay_begin_recording() {
             _judge.timings[_ti] = cc.timings[_ti];
         }
     }
-    if (variable_global_exists("decrypt_mode") && is_struct(global.decrypt_mode)) {
-        _judge.gauge_name = struct_exists(global.decrypt_mode, "name") ? string(global.decrypt_mode.name) : "";
-        _judge.gauge_index = struct_exists(global.decrypt_mode, "index") ? global.decrypt_mode.index : 0;
-        _judge.gauge_active = struct_exists(global.decrypt_mode, "gauge") ? global.decrypt_mode.gauge : false;
-        _judge.gauge_gain = struct_exists(global.decrypt_mode, "gain") ? global.decrypt_mode.gain : 0;
-        _judge.gauge_loss = struct_exists(global.decrypt_mode, "loss") ? global.decrypt_mode.loss : 0;
-    }
-    if (instance_exists(o_challengegauge)) {
-        var _gauge = instance_find(o_challengegauge, 0);
-        _judge.gauge_active = true;
-        _judge.gauge_start = _gauge.gauge;
-        _judge.gauge_max = _gauge.max_gauge;
-        _judge.gauge_gain = _gauge.gain_amt;
-        _judge.gauge_loss = _gauge.loss_amt;
-        _judge.gauge_no_fail = _gauge.no_fail;
-    }
-    _meta.settings.challenge.soundscan_challenge = variable_global_exists("soundscan_challenge") ? global.soundscan_challenge : -1;
+    _meta.settings.gauge = replay_gauge_capture();
+    _meta.settings.challenge.soundscan_challenge = variable_global_exists("soundscan_challenge")
+        && is_numeric(global.soundscan_challenge) ? global.soundscan_challenge : -1;
     _meta.settings.challenge.arcade_vice_level = variable_global_exists("soundscan_arcade_vice_level") ? global.soundscan_arcade_vice_level : 0;
 
     if (variable_global_exists("name")) {
@@ -181,7 +183,8 @@ function replay_session_end(_finished) {
     global.replay_recording = undefined;
     var _reason = global.replay_capture_failed ? "failed" : (_finished ? "clear" : (global.replay_restart_pending ? "restart" : "aborted"));
     if (global.replay_phase_order != 0) _reason = "interrupted";
-    _r.meta.result = replay_result(_reason, _r.frames);
+    _r.meta.result = _reason == "failed" && struct_exists(_r, "failure_snapshot")
+        ? _r.failure_snapshot : replay_result(_reason, _r.frames);
     _r.meta.final_environment = replay_environment();
     _r.meta.sha256.data_win = replay_sha256_data_win();
     _r.sealed = true;
