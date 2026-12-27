@@ -11,7 +11,9 @@ Same-file references are always safe. Cross-file references are not, whatever th
 sort order, so they are rejected. Expose the value with a function accessor
 declared next to the enum instead.
 """
+import mmap
 import pathlib
+import struct
 import re
 import sys
 
@@ -55,6 +57,50 @@ for name, text in texts.items():
             line = code.count('\n', 0, match.start()) + 1
             problems.append(f'{name}:{line}: reads {enum}.{match.group(1)}, declared in {owner}'
                             f' — add a function accessor next to the enum')
+
+def check_wad(path):
+    # Inspect the final VSML output, not only the source staging directory.
+    with path.open('rb') as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as wad:
+        def word(offset):
+            return struct.unpack_from('<I', wad, offset)[0]
+
+        def name(offset):
+            return wad[offset:wad.find(b'\0', offset)]
+
+        chunks = {}
+        offset = 8
+        while offset + 8 <= len(wad):
+            chunks[wad[offset:offset + 4]] = offset + 8
+            offset += 8 + word(offset + 4)
+        scripts = chunks[b'SCPT']
+        code = chunks[b'CODE']
+        tween = b'gml_Script_TGMX_TweenPreprocess'
+        for index in range(word(scripts)):
+            entry = word(scripts + 4 + 4 * index)
+            target = word(entry + 4) & 0x7fffffff
+            if target != index:
+                problems.append(f'{path}: SCPT[{index}] points to CODE[{target}] before the tween initialization. Rebuild VSML-Cross from source.')
+                break
+            if name(word(entry)) == tween:
+                if name(word(word(code + 4 + 4 * index))) != tween:
+                    problems.append(f'{path}: incorrect tween CODE entry at {index}')
+                break
+        else:
+            problems.append(f'{path}: missing TGMX_TweenPreprocess')
+
+        functions = chunks[b'FUNC']
+        for index in range(word(functions)):
+            entry = functions + 4 + 12 * index
+            if name(word(entry)) == b'gml_Script_vs_ws_is_open':
+                if word(entry + 4) <= 1:
+                    problems.append(f'{path}: no direct vs_ws_is_open calls. Check the staged script batch.')
+                break
+        else:
+            problems.append(f'{path}: missing vs_ws_is_open')
+
+
+for argument in sys.argv[1:]:
+    check_wad(pathlib.Path(argument))
 
 if problems:
     print('check_codes: unsafe VSML-Cross import layout:', file=sys.stderr)

@@ -2,16 +2,15 @@ package replay
 
 import (
 	"bytes"
-	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/binary"
-	"fmt"
+
 	"math"
 	"testing"
 )
 
 func TestDecode(t *testing.T) {
-	t.Run("legacy", func(t *testing.T) { testDecode(t, 2, 21) })
-	t.Run("HEXIMA", func(t *testing.T) { testDecode(t, 3, 4132) })
+	t.Run("HEXIMA", func(t *testing.T) { testDecode(t, 4, 4132) })
 }
 
 func testDecode(t *testing.T, core float64, phases uint16) {
@@ -21,13 +20,13 @@ func testDecode(t *testing.T, core float64, phases uint16) {
 			t.Fatal(err)
 		}
 	}
-	body.WriteString("VSR4")
+	body.WriteString("VSR6")
 	write([4]uint32{1, 2, 0, 1})
 	body.WriteByte(3)
-	write(uint32(core))
+	write(uint32(3))
 	field := func(name string, x float64) { body.WriteString(name + "\x00\x00"); write(x) }
 	field("core", core)
-	if core == 3 {
+	if core == 4 {
 		body.WriteString("settings\x00\x03")
 		write(uint32(1))
 		body.WriteString("gauge\x00\x03")
@@ -51,16 +50,28 @@ func testDecode(t *testing.T, core float64, phases uint16) {
 	}
 	v := math.Nextafter(150, 200)
 	write(Frame{US: 10, Rate: 1, Song: v, Judge: v, Phases: phases})
-	write(Entry{0, 0, 0, 0, 0, 0, 0, 0, 1, 1, -1})
-	write(Entry{0, 1, 0, 0, 0, 0, 0, 0, 1, 2, -1})
-	write([5]float64{0, 10, 0, 1, 0})
+	for i := byte(0); i < 2; i++ {
+		write(uint32(0))
+		write(i)
+		write(uint64(0))
+		write(0.0)
+		write(byte(8))
+		write(uint32(i + 1))
+		write(-1.0)
+	}
+	write(uint32(0))
+	write(10.0)
+	write(byte(0))
+	write(1.0)
+	write(0.0)
 	b := body.Bytes()
-	data := append(b, fmt.Sprintf("%x\x00", sha1.Sum(b))...)
+	digest := sha256.Sum256(b)
+	data := append(b, digest[:]...)
 	r, err := Decode(data)
 	if err != nil || r.Frames[0].Song != v || len(r.Ledger) != 2 || len(r.Decisions) != 0 || len(r.Changes) != 1 {
 		t.Fatal(r, err)
 	}
-	if core == 3 {
+	if core == 4 {
 		g := r.Meta.Child("settings").Child("gauge")
 		times := g["heal_ms"].([]any)
 		if r.Frames[0].Phases != phases || g.Num("heal") != 7.5 || len(times) != 2 || times[1] != 89200.0 {

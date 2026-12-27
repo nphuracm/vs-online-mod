@@ -227,17 +227,31 @@
         "ExpectedMatches": 1
     },
     {
+        "Entry": "gml_Object_o_lifedepleted_tint_Draw_75",
+        "Type": 0,
+        "Find": "depth = -10000000;",
+        "Value": "if (object_index == o_lifedepleted_tint) { if (instance_exists(o_lifedepleted)) exit; depth = -10000000; }",
+        "ExpectedMatches": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_lifedepleted_Draw_64",
+        "Type": 2,
+        "Value": "// Composite the stock filter after chart surfaces and before the banner.\nvar _vs_alpha = draw_get_alpha();\ndraw_set_alpha(1);\nevent_perform_object(o_lifedepleted_tint, ev_draw, 75);\ndraw_set_alpha(_vs_alpha);\n",
+        "OnMiss": "Error"
+    },
+    {
         "Entry": "gml_Object_o_challengegauge_Step_0",
         "Type": 0,
         "Find": "instance_create_depth(0, 0, -10000, o_lifedepleted_tint);",
-        "Value": "if (replay_play_active()) {\n            global.replay_run.failed = true;\n            gauge = 0;\n            global.gauge_hp = 0;\n            exit;\n        }\n        if (!global.paused) global.replay_capture_failed = true;\n        instance_create_depth(0, 0, -10000, o_lifedepleted_tint);",
+        "Value": "if (replay_play_active()) {\n            global.replay_run.failed = true;\n            gauge = 0;\n            global.gauge_hp = 0;\n            exit;\n        }\n        if (!global.paused) global.replay_capture_failed = true;\n        if (!instance_exists(o_lifedepleted_tint)) instance_create_depth(0, 0, -10000, o_lifedepleted_tint);",
         "ExpectedMatches": 1
     },
     {
         "Entry": "gml_Object_cc_Step_1",
         "Type": 0,
         "Find": "delta_s = delta_ms / 1000;",
-        "Value": "delta_s = delta_ms / 1000;\nif (replay_play_active()) {\n    replay_schedule(delta_time);\n    if (global.replay_run.finished) exit;\n} else",
+        "Value": "delta_s = delta_ms / 1000;\nif (replay_play_active()) {\n    replay_schedule(delta_time);\n    if (global.replay_run.finished && (done || !is_struct(global.replay_results_pending))) exit;\n} else",
         "ExpectedMatches": 1
     },
     {
@@ -249,9 +263,9 @@
     },
     {
         "Entry": "gml_Object_cc_Step_1",
-        "Type": 0,
-        "Find": "if (!done && currentms > exitSongTimeMS",
-        "Value": "if (!replay_play_active() && !done && currentms > exitSongTimeMS",
+        "Type": 1,
+        "Find": "if (!done && currentms > exitSongTimeMS && can_end)",
+        "Value": "if (!done && (replay_play_active() ? global.replay_run.finished : (currentms > exitSongTimeMS && can_end)))",
         "ExpectedMatches": 1
     },
     {
@@ -284,6 +298,71 @@
         "Entry": "gml_Object_cc_Step_2",
         "Type": 3,
         "Value": "\nif (!replay_play_active()) replay_capture_commit();\n",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_o_2023results_Step_0",
+        "Type": 2,
+        "Value": "\nif (is_struct(replay_view)) { replay_results_step(); exit; }\n",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_o_2023res_playerwindow_Draw_0",
+        "Type": 2,
+        "Value": "\nif (is_struct(o_2023results.replay_view)) { replay_results_player(o_2023results.replay_view); exit; }\n",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_o_2023res_advancedwindow_Draw_0",
+        "Type": 2,
+        "Value": "\nif (is_struct(o_2023results.replay_view) && show_advanced) { replay_results_extra(o_2023results.replay_view); exit; }\n",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_o_2023res_playerwindow_Create_0",
+        "Type": 2,
+        "Value": "\nif (is_struct(o_2023results.replay_view)) exit;\n",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_o_2023res_earningwindow_Step_0",
+        "Type": 2,
+        "Value": "\nif (is_struct(o_2023results.replay_view)) { image_index = 0; exit; }\n",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_o_2023res_scorewindow_Draw_0",
+        "Type": 0,
+        "Find": "global.op_autoplay ? \"AUTO\"",
+        "Value": "\n!is_struct(o_2023results.replay_view) && global.op_autoplay ? \"AUTO\"\n",
+        "ExpectedMatches": 2
+    },
+    {
+        "Entry": "gml_Object_o_2023res_scorewindow_Draw_0",
+        "Type": 0,
+        "Find": "\"Record\"",
+        "Value": "(is_struct(o_2023results.replay_view) ? \"Result\" : \"Record\")",
+        "ExpectedMatches": 2
+    },
+    {
+        "Entry": "gml_Object_o_2023res_scorewindow_Draw_0",
+        "Type": 0,
+        "Find": "round(o_2023results.acc_highscore)",
+        "Value": "(is_struct(o_2023results.replay_view) ? (o_2023results.replay_view.result.completed ? \"CLEAR\" : \"FAILED\") : round(o_2023results.acc_highscore))",
+        "ExpectedMatches": 2
+    },
+    {
+        "Entry": "gml_Object_cc_Create_0",
+        "Type": 0,
+        "Find": "if (global.op_music_volume == 0)",
+        "Value": "if (!replay_in_session() && global.op_music_volume == 0)",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_o_transitionsong_Alarm_0",
+        "Type": 0,
+        "Find": "&& !has_seen_18reveal)",
+        "Value": "&& !has_seen_18reveal && !replay_in_session())",
         "ExpectedMatches": 1
     }
 ]

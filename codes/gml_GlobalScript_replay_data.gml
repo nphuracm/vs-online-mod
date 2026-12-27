@@ -1,5 +1,5 @@
 function ReplayMeta() constructor {
-    core = 3;
+    core = 4;
     game = "";
     ruleset = "";
     environment = {};

@@ -10,7 +10,7 @@ __declspec(dllexport) const char *replay_sha256_buffer(double address, double le
     BYTE digest[32];
     DWORD size = sizeof digest;
     if (!(address >= 65536 && address < 0x1p53) || address != (uintptr_t)address ||
-        !(length >= 0 && length <= 67108864) || length != (DWORD)length) return "";
+        !(length >= 0 && length <= 134217728) || length != (DWORD)length) return "";
     if (!CryptHashCertificate2(L"SHA256", 0, NULL, (const BYTE *)(uintptr_t)address,
                                (DWORD)length, digest, &size) || size != sizeof digest) return "";
     for (unsigned i = 0; i < size; ++i) {

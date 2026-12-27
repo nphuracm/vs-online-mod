@@ -6,7 +6,7 @@
 //
 //   - browse songs / backstage / shatters / packs (paginated, size=100) with search (?q=)
 //   - annotate each row with local state (downloaded / needs update via
-//     sha1 diff against the local folder)
+//     sha256 diff against the local folder)
 //   - single download/update, "check page", and "update page" batch actions
 //   - filters: All / Not downloaded / Downloaded / Updates available
 //
@@ -46,7 +46,10 @@ function vs_dlmgr_list(_query, _page, _kind, _on_done)
         var q = global.vs_dlmgr_cb.query;
         if (q != undefined && q != "")
         {
-            url += "&q=" + vs_online_url_encode(q);
+            if (kind == 0 && string_copy(q, 1, 3) == "id:" && string_length(q) > 3)
+                url += "&chartId=" + vs_online_url_encode(string_delete(q, 1, 3));
+            else
+                url += "&q=" + vs_online_url_encode(q);
         }
         if (kind == 1)
         {
@@ -67,7 +70,7 @@ function vs_dlmgr_downloaded(_chartId)
     return vs_songstore_has_chart(_chartId);
 }
 
-// Full sha1 check of one chart: fetch server detail, diff against the local
+// Full sha256 check of one chart: fetch server detail, diff against the local
 // folder. _on_done(ok, need|undefined) where `need` is the array of files
 // that are missing or changed (empty array => up to date).
 function vs_dlmgr_check(_songId, _chartId, _kind, _on_done)
@@ -340,6 +343,11 @@ function vs_dlmgr_on_detail(_ok, _detail, _status)
         if (cb != undefined) cb(false);
         return;
     }
+    if (!vs_integrity_distribution(_detail)) {
+        vs_songstore_set_err("Invalid SHA-256 distribution manifest. Update the client and try again.");
+        vs_dlmgr_dl_finish(false);
+        return;
+    }
     st.name = variable_struct_exists(_detail, "name") ? _detail.name : vs_chartmeta_label(st.chartId);
     vs_chartmeta_remember(_detail);
     if (st.kind == 0)
@@ -496,7 +504,7 @@ function vs_dlmgr_dl_step()
         return;
     }
     var f = st.need[st.idx];
-    var expected = st.kind == 0 || st.liveRevision != "" ? f.sha1 : "";
+    var expected = f.sha256;
     st.fileName = vs_songstore_safe_relpath(f.name);
     if (st.fileName == "") st.fileName = string(f.name);
     st.fileGot = 0;

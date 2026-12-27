@@ -1,3 +1,4 @@
+replay_writer_tick();
 if (!variable_global_exists("replay_room")) exit;
 if (room == global.replay_room && !instance_exists(o_replay_room_ui)) {
     if (!instance_exists(o_transitionsong) && !instance_exists(cc)) {

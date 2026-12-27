@@ -210,7 +210,14 @@ func logical(slots uint16) uint32 {
 	return lanes
 }
 
-// Verify checks ordinary, non-gauge 6.2.2.2 plays. The caller supplies trusted chart data.
+func matchesRuleset(ruleset, mode, revision string) bool {
+	parts := strings.Split(ruleset, "/")
+	n := len(parts)
+	// Legacy recordings include a display version between "vivid" and the mode.
+	return (n == 3 || n == 4) && parts[0] == "vivid" && parts[n-2] == mode && parts[n-1] == revision
+}
+
+// Verify checks ordinary, non-gauge plays. The caller supplies trusted chart data.
 func Verify(r *Recording, c *Chart) error {
 	if err := r.Validate(); err != nil {
 		return err
@@ -219,14 +226,16 @@ func Verify(r *Recording, c *Chart) error {
 	s := m.Child("settings")
 	judge := s.Child("judge")
 	mode := judge.Text("blocking")
-	revision := "/2"
+	revision := "2"
 	active := judge.Num("gauge_active") != 0
-	if m.Num("core") == 3 {
-		revision = "/3"
+	if m.Num("core") == 4 {
+		revision = "4"
 		active = s.Child("gauge").Text("model") != "none"
+	} else if m.Num("core") != 2 {
+		return ErrUnsupported
 	}
 	if (mode != "vanilla" && mode != "bugfix" && mode != "bugfix_legacy") ||
-		strings.TrimPrefix(m.Text("game"), "v") != "6.2.2.2" || m.Text("ruleset") != "vivid/"+m.Text("game")+"/"+mode+revision ||
+		!matchesRuleset(m.Text("ruleset"), mode, revision) ||
 		active || s.Num("autoplay") != 0 || s.Num("rate") != 1 ||
 		s.Child("challenge").Num("soundscan_challenge") > 0 || len(r.Decisions) != 0 || m.Child("sha256").Text("mods") != "" {
 		return ErrUnsupported

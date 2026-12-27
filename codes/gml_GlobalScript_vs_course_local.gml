@@ -125,7 +125,7 @@ function vs_courses_parse_local(_entry)
         array_push(jackets, { chartSlug: cid, slot: slot, stock: !community, installed: true });
         array_push(lineup, [cid, slot, community]);
     }
-    var revision = "local/" + sha1_string_utf8(json_stringify([_entry, lineup]));
+    var revision = "local/" + vs_integrity_string(json_stringify([_entry, lineup]));
     var available = array_length(pins) > 0;
     var definition = { id: key, revisionId: revision, title: title, author: author,
         description: description, gauge: gauge, stages: pins, ranked: false, available: available, hideInfo: hide };

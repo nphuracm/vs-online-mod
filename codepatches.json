@@ -1191,6 +1191,34 @@
     },
     {
         "Entry": "gml_Object_o_songselect_newconfirm_Step_0",
+        "Find": "if (value_change != 0)",
+        "Value": "if (value_change != 0 && (options_cursor >= array_length(options) || !struct_exists(options[options_cursor], \"tournament_locked\")))",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_songselect_newconfirm_Step_0",
+        "Find": "var option = options[i];",
+        "Value": "var option = options[i];\n            if (struct_exists(option, \"tournament_locked\")) continue;",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_songselect_newconfirm_Draw_0",
+        "Find": "draw_text(53, 12 + (22 * i), value);",
+        "Value": "if (struct_exists(options[i], \"tournament_locked\")) value = \"LOCKED: \" + string(value);\n            draw_text(53, 12 + (22 * i), value);",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_songselect_newconfirm_Draw_0",
+        "Find": "if (options_cursor == i)",
+        "Value": "if (options_cursor == i && !struct_exists(options[i], \"tournament_locked\"))",
+        "Type": 1,
+        "OnMiss": "Error"
+    },
+    {
+        "Entry": "gml_Object_o_songselect_newconfirm_Step_0",
         "Find": "    if (bypass_unlocks || global.unlocked_songs[song.song_id][selected_difficulty])",
         "Value": "    if (vs_confirm_diff_unlocked(song, selected_difficulty, difficulties, bypass_unlocks))",
         "Type": 0
@@ -1918,7 +1946,7 @@
     },
     {
         "Entry": "gml_Object_o_st_handle_Step_0",
-        "Value": "vs_http_tick(); vs_live_tick(); vs_download_play_tick(); vs_tournament_link_tick(); vs_course_guard_run(); vs_course_outbox_tick();",
+        "Value": "vs_http_tick(); vs_live_tick(); vs_download_play_tick(); vs_tournament_link_tick(); vs_course_guard_run(); vs_course_outbox_tick(); vs_evidence_tick();",
         "Type": 3,
         "OnMiss": "Error"
     },
@@ -2387,6 +2415,40 @@
         "Entry": "gml_Object_cc_CleanUp_0",
         "ExternalFile": "replay/finalize_recording.gml",
         "Type": 2,
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_o_2023results_Create_0",
+        "Type": 2,
+        "Value": "\nreplay_view = variable_global_exists(\"replay_results_pending\") ? global.replay_results_pending : undefined;\nglobal.replay_results_pending = undefined;\n",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_o_2023results_Create_0",
+        "Type": 1,
+        "Find": "song_ended_early = customRun",
+        "Value": "if (!is_struct(replay_view)) song_ended_early = customRun",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_o_2023results_Create_0",
+        "Type": 1,
+        "Find": "if (!global.skip_results)",
+        "Value": "if (is_struct(replay_view) || !global.skip_results)",
+        "ExpectedMatches": 2
+    },
+    {
+        "Entry": "gml_Object_o_2023results_Create_0",
+        "Type": 1,
+        "Find": "var lastrecord;",
+        "Value": "if (is_struct(replay_view)) { replay_results_create(lead_in_length); exit; }\nvar lastrecord;",
+        "ExpectedMatches": 1
+    },
+    {
+        "Entry": "gml_Object_o_2023res_earningwindow_Draw_0",
+        "Type": 1,
+        "Find": "var courseRun = vs_course_run();",
+        "Value": "\nif (is_struct(o_2023results.replay_view)) { replay_results_status(o_2023results.replay_view); exit; }\nvar courseRun = vs_course_run();",
         "ExpectedMatches": 1
     }
 ]

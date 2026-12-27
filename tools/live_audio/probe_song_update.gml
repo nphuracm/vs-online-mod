@@ -30,8 +30,8 @@ var marker = root + ".vs_download.json";
 vs_update_probe_write(marker, json_stringify(old));
 var st = { chartId: cid, serverId: "probe", name: "Probe", need: [], update: undefined, backups: 0, backupPath: "" };
 var detail = { chartId: cid, liveRevision: "test-1", files: [
-    { name: "info.json", sha1: info, url: "fixture" },
-    { name: "FINALE.vsc", sha1: upstream, url: "fixture" }
+    { name: "info.json", sha256: info, url: "fixture" },
+    { name: "FINALE.vsc", sha256: upstream, url: "fixture" }
 ] };
 var why = vs_song_update_start(st, detail);
 vs_update_probe_check(why == "" && array_length(st.need) == 1, "plan legacy update " + why);
@@ -51,7 +51,7 @@ vs_update_probe_check(saved.revision == "test-1" && struct_get(saved.files, "fin
 
 st.need = [];
 detail.liveRevision = "test-2";
-detail.files[1].sha1 = newer;
+detail.files[1].sha256 = newer;
 why = vs_song_update_start(st, detail);
 vs_update_probe_check(why == "" && array_length(st.need) == 1, "plan clean update");
 vs_songstore_ensure_dir(vs_songstore_parent(st.need[0].localPath));
@@ -64,8 +64,8 @@ vs_songstore_destroy_dir(st.update.stage);
 st.need = [];
 vs_update_probe_write(root + "blocked/engine.stats", "keep");
 detail.liveRevision = "test-3";
-detail.files[1].sha1 = upstream;
-array_push(detail.files, {name: "blocked", sha1: newer, url: "fixture"});
+detail.files[1].sha256 = upstream;
+array_push(detail.files, {name: "blocked", sha256: newer, url: "fixture"});
 why = vs_song_update_start(st, detail);
 vs_update_probe_check(why == "" && array_length(st.need) == 2, "plan blocked update");
 for (var i = 0; i < array_length(st.need); i++)

@@ -39,7 +39,7 @@ func (r *Recording) Validate() error {
 		return errors.New("no frames")
 	}
 	limit := uint16(3)
-	if r.Meta.Num("core") == 3 {
+	if r.Meta.Num("core") == 4 {
 		g := r.Meta.Child("settings").Child("gauge")
 		if g.Num("version") != 1 {
 			return errors.New("unsupported gauge version")

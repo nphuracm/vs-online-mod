@@ -402,7 +402,7 @@ function vs_courses_draw_details()
         return;
     }
     var board_page = description_pages + lineup_pages;
-    var gauge_page = board_page + (course != undefined && course.ranked ? 1 : 0);
+    var gauge_page = board_page + (vs_courses_has_board() ? 1 : 0);
     var draft_summary = course == undefined && struct_get_fallback(card, "draft", false);
     if (draft_summary)
     {
@@ -418,7 +418,7 @@ function vs_courses_draw_details()
     }
     else if (page < description_pages) vs_courses_draw_description(page);
     else if (page < board_page) vs_courses_draw_lineup(page - description_pages);
-    else if (course.ranked && page == board_page) vs_courses_draw_board();
+    else if (vs_courses_has_board() && page == board_page) vs_courses_draw_board();
     else if (page == gauge_page) vs_courses_draw_gauge(card);
     else vs_courses_draw_issues(page - gauge_page - 1);
 
@@ -544,6 +544,7 @@ function vs_courses_draw_gauge(_card)
         vs_course_text(dx, at, val, c_white, VS_COURSE_LAYOUT.TEXT_RIGHT - dx);
     }
     if (gauge.recovery > 0) vs_courses_detail(8, "BETWEEN SONGS " + vs_courses_hp(gauge.recovery, true));
+    if (course.ranked && !vs_courses_has_board()) return;
     vs_courses_detail(9, "My Best");
     var best = vs_courses_card_best(_card);
     if (is_struct(best)) vs_courses_detail(10, vs_courses_score_label(best, _card.stageCount, true));

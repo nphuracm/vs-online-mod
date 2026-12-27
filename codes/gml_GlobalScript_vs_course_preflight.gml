@@ -20,11 +20,6 @@ function vs_courses_check_chart(_pin)
         stage.reason = "Chart is no longer public";
         return stage;
     }
-    if (course.ranked && !array_contains(_pin.builds, installed_build))
-    {
-        stage.reason = "Unsupported game build";
-        return stage;
-    }
     var localChart = struct_get_fallback(_pin, "localChart", false);
     var sid = struct_get_fallback(_pin, "songId", "");
     stage.community = localChart ? _pin.community : sid != "" && !string_starts_with(sid, "stock-song-");
@@ -39,7 +34,7 @@ function vs_courses_check_chart(_pin)
     if (localChart)
     {
         stage.chartFile = vs_course_local_chart_file(stage);
-        stage.chartHash = vs_stock_file_sha1(stage.chartFile);
+        stage.chartHash = vs_stock_file_sha256(stage.chartFile);
         if (stage.chartHash == "")
         {
             stage.reason = "Difficulty not installed";
@@ -49,7 +44,7 @@ function vs_courses_check_chart(_pin)
     else
     {
         // Repeated difficulties of one community revision share the same manifest.
-        var key = stage.community ? sid + ":" + _pin.liveRevision : _pin.cid + ":" + _pin.difficulty + ":" + _pin.sha1;
+        var key = stage.community ? sid + ":" + _pin.liveRevision : _pin.cid + ":" + _pin.difficulty + ":" + _pin.sha256;
         if (!struct_exists(chart_checks, key))
             variable_struct_set(chart_checks, key, vs_course_verify_stage(stage));
         if (!variable_struct_get(chart_checks, key))

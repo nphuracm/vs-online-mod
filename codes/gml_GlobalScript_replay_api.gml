@@ -28,7 +28,7 @@ function replay_api_ensure() {
 /// 接口版本，不兼容变更时递增。
 function replay_api_version() {
     replay_api_ensure();
-    return 3;
+    return 4;
 }
 
 /// 由录制模块在录制结束时调用；会通知所有 replay_on_recorded 注册的监听者。

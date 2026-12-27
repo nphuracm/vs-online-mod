@@ -1,7 +1,6 @@
 package replay
 
 import (
-	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
@@ -137,7 +136,7 @@ func ReadChart(data []byte, bpm float64, mirror bool) (*Chart, error) {
 		slices.Reverse(c.lanes[:4])
 		slices.Reverse(c.lanes[4:])
 	}
-	h := sha1.New()
+	h := sha256.New()
 	for _, lane := range c.lanes {
 		binary.Write(h, binary.LittleEndian, uint32(len(lane)))
 		for _, n := range lane {

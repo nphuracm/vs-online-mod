@@ -53,7 +53,7 @@ function vs_live_score_target(_songIndex, _diff)
 {
     var run = vs_live_room_run();
     if (run == undefined || !run.ranked || _songIndex != -1 || run.diff != _diff) return undefined;
-    return { chartId: "community/" + run.cid, difficulty: run.diff, sha1: run.sha };
+    return { chartId: "community/" + run.cid, difficulty: run.diff, sha256: run.sha };
 }
 
 // Keep these symbols for the script table in existing patched game data.
@@ -159,8 +159,7 @@ function vs_live_fetch(_id, _cid, _diff, _revision, _origin, _context, _done)
     return vs_live_mount(path, expected, _origin, _context, _done);
 }
 
-// Mount one Download Play folder. Catalog access or per-chart scripted access is
-// checked on every request; tournament seats and blind rounds use their own grants.
+// Every mount checks song access. Round mounts also check membership.
 function vs_live_mount(_path, _expected, _origin, _context, _done)
 {
     if (vs_live_block_reason() != "" || vs_live_session() != undefined) return false;
@@ -168,6 +167,7 @@ function vs_live_mount(_path, _expected, _origin, _context, _done)
     if (is_struct(_expected))
         path += "?difficulty=" + string_lower(_expected.difficulty)
             + "&revision=" + vs_online_url_encode(_expected.revision) + "&mount=1";
+    if (_origin == "script") path += "&mode=script";
     var run = { sid: "", cid: "", diff: "", slot: -1, revision: "", origin: _origin,
         path: _path, expected: _expected, ranked: _origin == "menu" || _origin == "wp",
         account: vs_online_player_id(), server: vs_online_server_url(),
@@ -176,6 +176,7 @@ function vs_live_mount(_path, _expected, _origin, _context, _done)
         manifest: undefined, jacket: -1, record: undefined,
         song: undefined, sha: "", noteCount: 0, install: false, restart: false, failedLaunch: false, returnRoom: room };
     global.vs_live_run = run;
+    vs_songstore_log("Download Play: mount requested origin=" + string(_origin) + " pinned=" + string(is_struct(_expected)));
     vs_live_get(run, path, vs_live_fetch_done);
     return true;
 }
@@ -193,6 +194,7 @@ function vs_live_get(_run, _path, _done)
 
 function vs_live_finish_fetch(_run, _why)
 {
+    vs_songstore_log("Download Play: staging finished origin=" + string(_run.origin) + " ok=" + string(_why == "") + " files=" + string(_run.cursor));
     if (_why == "") _run.phase = "ready";
     else vs_live_discard();
     var done = _run.done;
@@ -211,8 +213,17 @@ function vs_live_fetch_done(_ok, _data, _status)
 {
     var run = self;
     if (vs_live_session() != run) return;
+    if (!_ok) vs_songstore_log("Download Play: manifest HTTP failure status=" + string(_status));
     if (!_ok) { vs_live_finish_fetch(run, vs_live_http_why(_data, "Could not fetch the Download Play song.")); return; }
     if (!is_struct(_data)) { vs_live_finish_fetch(run, "Invalid song response."); return; }
+    // Blind stock rounds return a local pin instead of a folder manifest.
+    if (run.origin == "tournament" && struct_get_fallback(_data, "source", "") == "stock")
+    {
+        var stock_error = vs_tournament_wp_stock_error(_data);
+        vs_live_finish_fetch(run, stock_error);
+        if (vs_live_session() == run) vs_live_discard();
+        return;
+    }
     run.sid = struct_get_fallback(_data, "id", "");
     run.cid = struct_get_fallback(_data, "chartId", "");
     run.revision = struct_get_fallback(_data, "revision", "");
@@ -224,6 +235,7 @@ function vs_live_fetch_done(_ok, _data, _status)
         || (is_struct(expected) && (run.sid != expected.id || run.cid != expected.chartId
             || run.revision != expected.revision || run.diff != expected.difficulty)))
     {
+        vs_songstore_log("Download Play: revision or chart pin mismatch");
         vs_live_finish_fetch(run, "Song revision does not match.");
         return;
     }
@@ -241,6 +253,7 @@ function vs_live_fetch_done(_ok, _data, _status)
     try { why = vs_live_check_manifest(_data); }
     catch (_e) { vs_csm_play_log("Download Play manifest: " + string(_e)); }
     if (why != "") { vs_live_finish_fetch(run, why); return; }
+    vs_songstore_log("Download Play: manifest verified files=" + string(_data.mountCount) + " bytes=" + string(_data.mountBytes));
     run.manifest = _data;
     vs_live_fetch_files(run);
 }
@@ -261,6 +274,7 @@ function vs_live_fetch_files(_run)
 {
     var request = _run.path + "/files?revision=" + vs_online_url_encode(_run.revision) + "&difficulty=" + string_lower(_run.diff) + "&cursor=" + string(_run.cursor)
         + "&offset=" + string(_run.chunkOffset) + "&size=" + string(_run.manifest.entries[_run.cursor].size);
+    if (_run.origin == "script") request += "&mode=script";
     vs_live_get(_run, request, vs_live_files_done);
 }
 
@@ -268,10 +282,12 @@ function vs_live_files_done(_ok, _data, _status)
 {
     var run = self;
     if (vs_live_session() != run) return;
+    if (!_ok) vs_songstore_log("Download Play: file HTTP failure status=" + string(_status) + " index=" + string(run.cursor));
     if (!_ok) { vs_live_finish_fetch(run, vs_live_http_why(_data, "Could not fetch the Download Play files.")); return; }
     var why = "Invalid Download Play folder response.";
     try { why = vs_live_mount_batch(run, _data); }
     catch (_e) { vs_csm_play_log("Download Play folder: " + string(_e)); }
+    if (why != "") vs_songstore_log("Download Play: batch rejected index=" + string(run.cursor));
     if (why != "") { vs_live_finish_fetch(run, why); return; }
     if (run.cursor < run.manifest.mountCount) { vs_live_fetch_files(run); return; }
     why = "Could not open the Download Play chart.";
@@ -293,7 +309,7 @@ function vs_live_check_manifest(_data)
     {
         var file = _data.entries[i];
         var name = csm_chart_relpath(file.name);
-        if (name == undefined || name != file.name || !is_string(file.sha1) || string_length(file.sha1) != 40
+        if (name == undefined || name != file.name || !is_string(file.sha256) || string_length(file.sha256) != 64
             || !(file.size >= 0 && file.size <= 67108864 && floor(file.size) == file.size))
             return "Invalid Download Play file entry.";
         var key = string_lower(name);
@@ -309,6 +325,11 @@ function vs_live_check_manifest(_data)
         }
         total += file.size;
         if (total > 268435456) return "The song folder exceeds the Download Play memory limit.";
+    }
+    if (!vs_integrity_distribution({files:entries,distributionDigest:struct_get_fallback(_data,"distributionDigest","")}))
+    {
+        vs_songstore_log("Download Play: distribution digest mismatch");
+        return "Download Play resource manifest mismatch.";
     }
     _data.mountBytes = total;
     return "";
@@ -326,12 +347,12 @@ function vs_live_mount_batch(_run, _data)
         if (_run.cursor >= _run.manifest.mountCount) return "Invalid Download Play folder response.";
         var file = _data.files[i];
         var want = _run.manifest.entries[_run.cursor];
-        if (!is_struct(file) || file.name != want.name || file.size != want.size || file.sha1 != want.sha1
+        if (!is_struct(file) || file.name != want.name || file.size != want.size || file.sha256 != want.sha256
             || file.offset != _run.chunkOffset || !is_string(file.bytes)) return "Invalid Download Play file entry.";
         var bytes = min(budget, want.size - _run.chunkOffset);
         if (want.size == 0)
         {
-            if (file.bytes != "" || want.sha1 != "da39a3ee5e6b4b0d3255bfef95601890afd80709")
+            if (file.bytes != "" || want.sha256 != "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
                 return "Download Play file failed verification: " + want.name;
         }
         else
@@ -363,9 +384,9 @@ function vs_live_mount_batch(_run, _data)
             break;
         }
         var buf = _run.chunkBuffer;
-        if (want.size > 0 && string_lower(buffer_sha1(buf, 0, want.size)) != want.sha1)
+        if (want.size > 0 && string_lower(replay_hash_buffer(buf, want.size)) != want.sha256)
             return "Download Play file failed verification: " + want.name;
-        if (!_run.source.add(want.name, buf, want.size, want.sha1)) return "Conflicting Download Play file entry: " + want.name;
+        if (!_run.source.add(want.name, buf, want.size, want.sha256)) return "Conflicting Download Play file entry: " + want.name;
         _run.chunkBuffer = -1;
         _run.chunkOffset = 0;
         _run.cursor++;
@@ -393,11 +414,18 @@ function vs_live_stage(_run, _data)
     var why = vs_live_prepare_audio(_run, audioName);
     if (why != "") return why;
     _run.chart_name = chartName;
-    _run.sha = source.sha1(chartName);
+    _run.sha = source.sha256(chartName);
+    _run.gameplay_digest = struct_get_fallback(_data,"gameplayDigest","");
     _run.noteCount = _data.noteCount;
     _run.song = vs_live_song_row(_data, _run.slot);
-    var cover = _run.slot == 3 ? vs_csm_encore_jacket(source, struct_get_fallback(info, "enc_data", undefined)) : undefined;
-    if (cover == undefined) cover = vs_csm_song_jacket(source, info);
+    var enc = _run.slot == 3 ? struct_get_fallback(info, "enc_data", undefined) : undefined;
+    var art = is_struct(enc) && struct_get_fallback(enc, "jacket", "") != "" ? enc : info;
+    var jacketName = struct_get_fallback(entry, "jacket", "");
+    var cover = undefined;
+    if (is_string(jacketName) && jacketName != "" && source.exists(jacketName))
+        cover = vs_csm_add_jacket_sprite(source, jacketName, struct_get_fallback(art, "jacket_animated", false));
+    if (!vs_csm_asset_ok_sprite(cover) && art != info) cover = vs_csm_song_jacket(source, art);
+    if (!vs_csm_asset_ok_sprite(cover)) cover = vs_csm_song_jacket(source, info);
     if (cover != undefined)
     {
         _run.jacket = cover;
@@ -413,7 +441,7 @@ function vs_live_record_ready(_ok, _data, _status)
 {
     var run = self;
     if (vs_live_session() != run || run.phase == "results" || !_ok || !is_struct(_data)
-        || !struct_get_fallback(_data, "found", false) || struct_get_fallback(_data, "sha1", "") != run.sha) return;
+        || !struct_get_fallback(_data, "found", false) || struct_get_fallback(_data, "sha256", "") != run.gameplay_digest) return;
     run.record = _data;
 }
 
@@ -554,6 +582,7 @@ function vs_live_discard()
 {
     var run = vs_live_session();
     if (run == undefined) return;
+    vs_songstore_log("Download Play: releasing session origin=" + string(run.origin) + " phase=" + string(run.phase));
     global.vs_live_run = undefined;
     vs_live_drop_media(run);
     var jacket = struct_get_fallback(run, "jacket", -1);

@@ -1,6 +1,8 @@
 var chart = undefined;
 var chartPath = "";
 var live = vs_live_room_run();
+var vsSelected = undefined;
+global.vs_integrity_play = undefined;
 csm_chart_clear_source();
 global.vs_stock_play = undefined;
 global.vs_collision_play = undefined;
@@ -22,7 +24,6 @@ else
         chartPath = "Charts/" + arg0 + "/";
     if (string_char_at(chartPath, string_length(chartPath)) != "/" && string_char_at(chartPath, string_length(chartPath)) != "\\")
         chartPath += "/";
-    var vsSelected = undefined;
     var vsCustomMode = vs_online_is_custom();
     if (vsCustomMode || replay_in_session())
     {
@@ -90,7 +91,7 @@ else
             && is_struct(chart) && is_array(struct_get_fallback(chart, "notes", undefined))) {
             var actual = vs_csm_pick_diff_file(vs_csm_norm_dir(chartPath),arg1);
             if (is_struct(actual) && string_upper(actual.diff)==string_upper(arg1) && array_length(chart.notes)>0)
-                global.vs_collision_play={cid:arg0,diff:arg1,sha:sha1_file(actual.path)};
+                global.vs_collision_play={cid:arg0,diff:arg1,sha:vs_integrity_file(actual.path)};
         }
     }
 }
@@ -102,6 +103,7 @@ if (!is_struct(chart) || !variable_struct_exists(chart, "notes") || !is_array(ch
     chart = vs_csm_empty_chart();
 }
 
+if (array_length(chart.notes) > 0) vs_integrity_begin(arg0,arg1,vsSelected,live);
 // Upstream 3.4.0 p1 dropped the per-load modOutputer dump (it rewrote
 // Gimmick_OutPut/*.vsm on every play); keep parity and skip it here too.
 vs_csm_play_log("LoadSong chart rows=" + string(array_length(chart.notes)) + " modsPresent=" + string(variable_struct_exists(chart, "mods") && chart.mods != undefined));

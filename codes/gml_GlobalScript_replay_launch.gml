@@ -21,11 +21,11 @@ function replay_check_rules(_replay) {
     var _invalid = replay_validate(_replay);
     if (_invalid != "") return _invalid;
     var _m = _replay.meta;
-    if (_m.ruleset != replay_ruleset(_m.core)) return "This replay requires " + _m.ruleset;
-    if (_m.core == 2 && (struct_get_fallback(_m.environment, "is_horizon_course", false)
-        || struct_get_fallback(_m.environment, "is_apocalypse_course", false)
-        || _m.settings.judge.gauge_name == "HEXIMA"))
-        return "This Core 2 replay lacks the gauge rules needed for playback.";
+    var _blocking = struct_get_fallback(_m.settings.judge, "blocking", "");
+    if (!is_string(_blocking) || !replay_ruleset_matches(_m, _blocking))
+        return "Invalid replay ruleset.";
+    if (_blocking != replay_current_blocking())
+        return "This replay requires " + _blocking + " judging.";
     var _song = _replay.meta.song;
     if (replay_difficulty_index(_song.difficulty) < 0) {
         return "Unknown difficulty: " + string(_song.difficulty);

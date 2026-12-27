@@ -292,6 +292,8 @@ function vs_csm_add_stream(_dir, _name)
         vs_csm_play_log("stream fail " + string(p) + " -> " + string(a));
         return undefined;
     }
+    if (!variable_global_exists("vs_audio_sources")) global.vs_audio_sources = {};
+    variable_struct_set(global.vs_audio_sources,string(a),_name);
     return a;
 }
 
@@ -305,9 +307,11 @@ function vs_csm_add_jacket_sprite(_source, _name, _animated)
     var probe = _source.load_sprite(_name, 1, false, false, 0, 0);
     if (!anim || !vs_csm_asset_ok_sprite(probe)) return probe;
     var frames = max(1, floor(sprite_get_width(probe) / max(1, sprite_get_height(probe))));
-    if (frames == 1) return probe;
+    if (frames == 1 || frames > 512 || sprite_get_width(probe) mod frames != 0) return probe;
+    var strip = _source.load_sprite(_name, frames, false, false, 0, 0);
+    if (!vs_csm_asset_ok_sprite(strip)) return probe;
     sprite_delete(probe);
-    return _source.load_sprite(_name, frames, false, false, 0, 0);
+    return strip;
 }
 
 function vs_csm_load_jacket(_source, _src, _animated)
@@ -847,6 +851,7 @@ function vs_csm_start_song_guard(_song, _diffIdx)
         + " jacket=" + string(jk) + " ok=" + string(vs_csm_asset_ok_sprite(jk))
         + " bpm=" + string(struct_get_fallback(_song, "bpm_display", ""))
         + " encore=" + string(struct_get_fallback(_song, "has_encore", false)));
+    if (vs_csm_asset_ok_audio(global.loadaudio) && !vs_stock_row(_song)) vs_integrity_prefetch(_song,loadDir,global.loadaudio);
     if (!vs_csm_asset_ok_audio(global.loadaudio))
     {
         vs_csm_play_log("loadaudio invalid, fallback generic");
@@ -1585,7 +1590,7 @@ function vs_csm_scores_merge_start()
             var slots = vs_stock_slots(song.chart_id);
             if (is_array(slots)) {
                 for (var sd = 0; sd < 4; sd++) {
-                    if (slots[sd] != "") array_push(jobs,{kind:2,index:i,diff_i:sd,chart_id:"stock/"+song.chart_id,diff:diffs[sd],sha1:slots[sd]});
+                    if (slots[sd] != "") array_push(jobs,{kind:2,index:i,diff_i:sd,chart_id:"stock/"+song.chart_id,diff:diffs[sd],sha256:slots[sd]});
                 }
             }
             continue;
@@ -1595,7 +1600,7 @@ function vs_csm_scores_merge_start()
         if (vs_csm_chart_has_pending_update(song.chart_id)) continue;
         for (var d = 0; d < 5; d++)
         {
-            var sha = vs_online_chart_sha1_song(song, diffs[d]);
+            var sha = vs_online_chart_sha256_song(song, diffs[d]);
             if (sha == undefined || sha == "") continue;
             array_push(jobs,
             {
@@ -1604,7 +1609,7 @@ function vs_csm_scores_merge_start()
                 diff_i: d,
                 chart_id: vs_community_score_key(song.chart_id),
                 diff: diffs[d],
-                sha1: sha,
+                sha256: sha,
                 hs_section: song.chart_id
             });
         }
@@ -1617,7 +1622,7 @@ function vs_csm_scores_merge_start()
             if (sh == undefined || !variable_struct_exists(sh, "is_custom")) continue;
             if (!vs_dlmgr_tracked(sh.chart_id)) continue;
             if (vs_csm_chart_has_pending_update(sh.chart_id)) continue;
-            var sha2 = vs_online_chart_sha1_song(sh, sh.difficulty_name);
+            var sha2 = vs_online_chart_sha256_song(sh, sh.difficulty_name);
             if (sha2 == undefined || sha2 == "") continue;
             array_push(jobs,
             {
@@ -1626,7 +1631,7 @@ function vs_csm_scores_merge_start()
                 diff_i: 0,
                 chart_id: vs_community_score_key(sh.chart_id),
                 diff: sh.difficulty_name,
-                sha1: sha2,
+                sha256: sha2,
                 hs_section: vs_csm_shatter_hs_section(sh)
             });
         }
@@ -1676,7 +1681,7 @@ function vs_csm_scores_merge_next()
             return;
         }
         var leg = st.jobs[st.legacy_i];
-        vs_online_get_my_chart_score(leg.chart_id, leg.diff, leg.sha1, method(st,vs_csm_scores_merge_legacy_done));
+        vs_online_get_my_chart_score(leg.chart_id, leg.diff, leg.sha256, method(st,vs_csm_scores_merge_legacy_done));
         return;
     }
     var jobs = st.jobs;
@@ -1710,7 +1715,7 @@ function vs_csm_scores_merge_apply(_job, _server, _data)
         if (!vs_csm_scores_merge_alive() || global.highscore_file != vs_online_highscore_file(global.highscore_file)) return;
         if (_job.index >= array_length(global.song_list) || _job.index >= array_length(global.highscores.normal)) return;
         var s = global.song_list[_job.index];
-        if (!vs_stock_row(s) || "stock/"+s.chart_id != _job.chart_id || vs_stock_digest(s.chart_id,_job.diff_i,false) != _job.sha1) return;
+        if (!vs_stock_row(s) || "stock/"+s.chart_id != _job.chart_id || vs_stock_digest(s.chart_id,_job.diff_i,false) != _job.sha256) return;
         var r = global.highscores.normal[_job.index][_job.diff_i];
         variable_struct_set(r,"score",max(vs_csm_row_score(r),_server));
         r.game_score = max(r.game_score,struct_get_fallback(_data,"exScore",0));

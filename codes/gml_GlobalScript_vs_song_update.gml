@@ -11,7 +11,7 @@ function vs_song_update_manifest(_files)
         if (!is_struct(file) || !is_string(struct_get_fallback(file, "name", undefined))) return undefined;
         if (vs_songstore_skip_file(file.name)) continue;
         var key = string_lower(file.name);
-        if (!vs_song_update_windows_name(key) || !is_string(file.sha1) || string_length(file.sha1) != 40
+        if (!vs_song_update_windows_name(key) || !is_string(file.sha256) || string_length(file.sha256) != 64
             || struct_exists(manifest, key) || struct_exists(dirs, key)) return undefined;
         var dir = vs_songstore_parent(key);
         while (dir != "")
@@ -21,7 +21,7 @@ function vs_song_update_manifest(_files)
             variable_struct_set(dirs, parent, true);
             dir = vs_songstore_parent(parent);
         }
-        variable_struct_set(manifest, key, { name: file.name, url: file.url, sha1: string_lower(file.sha1) });
+        variable_struct_set(manifest, key, { name: file.name, url: file.url, sha256: string_lower(file.sha256) });
     }
     return manifest;
 }
@@ -70,7 +70,7 @@ function vs_song_update_scan(_root, _manifest = undefined)
                 var sha = "";
                 if (_manifest == undefined || struct_exists(_manifest, key))
                     sha = vs_song_update_hash(_root + name);
-                variable_struct_set(files, key, { name: name, sha1: sha });
+                variable_struct_set(files, key, { name: name, sha256: sha });
             }
         }
     }
@@ -79,7 +79,7 @@ function vs_song_update_scan(_root, _manifest = undefined)
 
 function vs_song_update_hash(_path)
 {
-    return file_exists(_path) ? string_lower(sha1_file(_path)) : "";
+    return file_exists(_path) ? string_lower(vs_integrity_file(_path)) : "";
 }
 
 function vs_song_update_copy_exists(_root, _chart)
@@ -123,9 +123,9 @@ function vs_song_update_start(_st, _detail)
         var key = keys[i];
         var file = variable_struct_get(manifest, key);
         var old = variable_struct_get(before.files, key);
-        if (is_struct(old) && old.sha1 == file.sha1) continue;
+        if (is_struct(old) && old.sha256 == file.sha256) continue;
         if (!is_string(file.url) || file.url == "") return "No download URL for " + file.name;
-        array_push(_st.need, { name: file.name, url: file.url, sha1: file.sha1, localPath: stage + "next/" + file.name });
+        array_push(_st.need, { name: file.name, url: file.url, sha256: file.sha256, localPath: stage + "next/" + file.name });
     }
     return "";
 }
@@ -157,13 +157,13 @@ function vs_song_update_commit(_st)
         var key = keys[i];
         var old = variable_struct_get(actual.files, key);
         var before = variable_struct_get(job.before.files, key);
-        if (!is_struct(before) || old.sha1 == "" || before.name != old.name || before.sha1 != old.sha1)
+        if (!is_struct(before) || old.sha256 == "" || before.name != old.name || before.sha256 != old.sha256)
             return "Local files changed while downloading. Try Update again.";
         var file = variable_struct_get(job.manifest, key);
-        if (is_struct(file) && old.sha1 == file.sha1) continue;
-        var preserve = old.sha1 != variable_struct_get(job.saved, key);
+        if (is_struct(file) && old.sha256 == file.sha256) continue;
+        var preserve = old.sha256 != variable_struct_get(job.saved, key);
         var dest = (preserve ? job.backup : job.stage + "old/") + old.name + (preserve ? ".vsolbak" : "");
-        array_push(remove, { src: job.root + old.name, dst: dest, sha: old.sha1 });
+        array_push(remove, { src: job.root + old.name, dst: dest, sha: old.sha256 });
         if (preserve) count++;
     }
     keys = struct_get_names(job.manifest);
@@ -172,20 +172,20 @@ function vs_song_update_commit(_st)
     {
         var key = keys[i];
         var file = variable_struct_get(job.manifest, key);
-        variable_struct_set(baseline, key, file.sha1);
+        variable_struct_set(baseline, key, file.sha256);
         var old = variable_struct_get(actual.files, key);
-        if (is_struct(old) && old.sha1 == file.sha1) continue;
+        if (is_struct(old) && old.sha256 == file.sha256) continue;
         var src = job.stage + "next/" + file.name;
-        if (vs_song_update_hash(src) != file.sha1) return "Staged file failed verification: " + file.name;
+        if (vs_song_update_hash(src) != file.sha256) return "Staged file failed verification: " + file.name;
         var dst = job.root + (is_struct(old) ? old.name : file.name);
         // Publish the main library marker only after chart files are in place.
-        if (key != "info.json") array_push(add, { src: src, dst: dst, sha: file.sha1 });
+        if (key != "info.json") array_push(add, { src: src, dst: dst, sha: file.sha256 });
     }
     var info = variable_struct_get(job.manifest, "info.json");
     var oldInfo = variable_struct_get(actual.files, "info.json");
-    if (!is_struct(oldInfo) || oldInfo.sha1 != info.sha1)
+    if (!is_struct(oldInfo) || oldInfo.sha256 != info.sha256)
         array_push(add, { src: job.stage + "next/" + info.name,
-            dst: job.root + (is_struct(oldInfo) ? oldInfo.name : info.name), sha: info.sha1 });
+            dst: job.root + (is_struct(oldInfo) ? oldInfo.name : info.name), sha: info.sha256 });
 
     var marker = job.stage + ".vs_download.json";
     vs_songstore_ensure_dir(job.stage);

@@ -8,7 +8,11 @@
 4. If your loader skips raw files, copy the DLLs from `raw/` into the game directory.
 5. Build a new game file from the clean 6.2.2.2 input.
 
-The package includes `ReplayModDependcies.dll` from ReplayMod 2 for the file dialog, RSA, timestamps and the game hash.
+The package includes version 11 of `ReplayModDependcies.dll` for file selection, RSA, timestamps, the game hash and background saves.
+The recorder checks and encodes each frame during play. It sends blocks of 256 frames to the DLL.
+The DLL writes VSR6 files and compresses online evidence with zlib. The log shows timings in microseconds under `Replay seal` and `Replay writer`.
+Older DLLs, custom local directories and encrypted local saves use the synchronous writer.
+TournamentWP accepts Target FPS values from 60 to 500. We recommend 240 FPS.
 The [native extension repository](https://github.com/vivid-stasis-revival/vs-Replay-Mod-Dependcies) contains its source.
 The separate `replay_vfs.dll` calculates SHA-256 from GameMaker buffers with Windows Crypt32.
 To rebuild this DLL with MinGW-w64, run `make -B -C vendor/replay-vfs` from the mod directory.
@@ -67,6 +71,14 @@ The game logs `VS_REPLAY_VFS ok` on success and then exits.
 8. With a matching installed copy, play the same recording offline.
 9. With a different local modifier, make sure that the game offers the original revision again.
 
+## Offline format check
+
+The optional `tools/replaymod/probe_wire.gml` replaces the Create event of `obj_pre_init` in a test build.
+Use VSML-Cross with the full mod list. Do not put the probe in the normal mod.
+The probe checks 257 frames across 97-frame packets and a 256-frame file boundary.
+It checks both transmission paths, all nine frame fields and the three observation tables.
+The probe reports `VS_REPLAY_WIRE ok` or `VS_REPLAY_WIRE FAIL` and exits.
+
 ## Offline tool
 
 Run these commands from the mod directory. The tool needs Go 1.22 or later.
@@ -82,7 +94,7 @@ go run ./cmd/replay compare first.vsr second.vsr
 go run ./cmd/replay verify performance.vsr MIDDLE.vsb
 ```
 
-The tool reads plaintext VSR4 files.
+The tool reads plaintext VSR6 files.
 The comparison uses the ordered ledger.
 The analysis counts stalls, backwards clock changes, focus loss and repeated presses.
 These observations can occur during normal play.
@@ -96,7 +108,6 @@ The library does not contact VS Online.
 
 ## Current limits
 
-- Core 2 lacks the rules for Horizon, Apocalypse and HEXIMA. These gauges require Core 3.
 - The recorder stores gameplay slots, not raw device events.
 - The settings list excludes unrelated player globals.
 - The scheduler does not reproduce cosmetic randomness or every visual modifier.

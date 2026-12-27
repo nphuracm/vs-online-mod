@@ -1,4 +1,4 @@
-# Replay core API 3
+# Replay core API 4
 
 The core processes an ordered sequence of complete gameplay frames.
 A source can grow during playback.
@@ -7,7 +7,7 @@ The core does not interpret files, network messages or encryption keys.
 
 ## Capture
 
-- `replay_api_version()` returns 3.
+- `replay_api_version()` returns 4.
 - `replay_on_progress(fn)` calls `fn(replay)` at capture start and after each frame.
 - `replay_on_recorded(fn)` calls `fn(replay)` after capture ends. This includes interruptions.
 - `replay_off_progress(fn)` and `replay_off_recorded(fn)` remove observers.
@@ -48,7 +48,7 @@ Each course stage produces one replay. Playback uses the initial stage HP withou
 
 ## Gauge rules
 
-Core 3 puts gauge rules in `meta.settings.gauge`. The ruleset ends in `/3`.
+Core 4 puts gauge rules in `meta.settings.gauge`. The ruleset ends in `/4`.
 Version 1 uses `version`, `model`, `name`, `index`, `hp`, `max_hp`, `miss_chain`, `gain`, `loss`, `no_fail` and `kill_judge`.
 The model selects the algorithm. The name and index identify the style.
 A value of −1 disables `kill_judge`.
@@ -67,7 +67,6 @@ The five signed deltas follow the ACRITICAL, CRITICAL, GREAT, GOOD and FAILED or
 The two VS Online models store initial HP, maximum HP and deltas in hundredths of a gauge point.
 They stop counting judgements at zero HP. All other models use gauge points.
 The ledger and result always use gauge points. Playback compares these observations with the simulation.
-Core 2 keeps its original `settings.judge` fields and ruleset. Playback rejects missing Horizon, Apocalypse or HEXIMA rules.
 
 ## Supply playback data
 

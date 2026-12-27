@@ -71,16 +71,38 @@ select_recording = function(_replay) {
     }
 };
 
-pick_replay = function() {
-    error_text = "";
-    var _path = replay_pick_file("Select a replay file", "*.vsr", replay_dialog_dir());
-    if (_path == "") {
-        if (global.replay_last_error != "") {
-            error_text = global.replay_last_error;
-        }
-        exit;
-    }
+browsing = false;
+recordings = [];
+cursor_row = 0;
+first_row = 0;
+list_y = 23;
+row_h = 13;
+visible_rows = 10;
+refresh_rect = [56, 165, 118, 175];
 
+focus_recording = function(_index) {
+    cursor_row = clamp(_index, 0, max(0, array_length(recordings) - 1));
+    first_row = clamp(first_row, max(0, cursor_row - visible_rows + 1), cursor_row);
+};
+
+pick_replay = function() {
+    var _keep = selected_path;
+    if (browsing && array_length(recordings) > 0) _keep = recordings[cursor_row].path;
+    recordings = replay_list_files();
+    browsing = true;
+    first_row = 0;
+    focus_recording(0);
+    for (var _i = 0; _i < array_length(recordings); _i++) {
+        if (recordings[_i].path == _keep) {
+            focus_recording(_i);
+            break;
+        }
+    }
+};
+
+open_recording = function(_path) {
+    browsing = false;
+    error_text = "";
     download_required = false;
     selected_path = _path;
     selected_replay = undefined;

@@ -1,5 +1,5 @@
 /// Pull from retained history. A transport can also use replay_stream_range for per-peer recovery.
-function replay_stream_version() { return 3; }
+function replay_stream_version() { return 4; }
 
 function replay_stream_install(_enabled = true) {
     if (!variable_global_exists("replay_stream_serial")) {
@@ -38,23 +38,23 @@ function replay_stream_range(_session, _first) {
     var _tx = global.replay_tx;
     if (!is_struct(_tx) || _session != _tx.session) return undefined;
     var _r = _tx.source;
-    if (_first == -1) return {version: 3, session: _session, kind: "hello", meta: variable_clone(_r.meta)};
+    if (_first == -1) return {version: 4, session: _session, kind: "hello", meta: variable_clone(_r.meta)};
     if (!replay_uint(_first, _r.frames)) return undefined;
     if (_first == _r.frames) {
         if (!_r.sealed) return undefined;
-        return {version: 3, session: _session, kind: "finished", first: _first,
+        return {version: 4, session: _session, kind: "finished", first: _first,
             result: variable_clone(_r.meta.result), environment: variable_clone(_r.meta.final_environment),
             data_win: _r.meta.sha256.data_win};
     }
     var _batch = replay_source_read(_r, _first);
-    _batch.version = 3;
+    _batch.version = 4;
     _batch.session = _session;
     _batch.kind = "frames";
     _batch.result = variable_clone(_tx.result);
     return _batch;
 }
 
-function replay_stream_poll() {
+function replay_stream_poll(_wire = false) {
     var _tx = global.replay_tx;
     if (!is_struct(_tx) || _tx.finished) return undefined;
     if (!_tx.hello) {
@@ -64,6 +64,12 @@ function replay_stream_poll() {
     var _r = _tx.source;
     if (!_r.sealed && (_tx.next_frame >= _r.frames ||
         (_r.frames - _tx.next_frame < 256 && _r.at(_r.frames - 1, 0) - _r.at(_tx.next_frame, 0) < 50000))) return undefined;
+    if (_wire && _tx.next_frame < _r.frames) {
+        var _first = _tx.next_frame;
+        var _count = min(256, _r.frames - _first);
+        _tx.next_frame += _count;
+        return {kind:"frames", session:_tx.session, source:_r, first:_first, count:_count, result:_tx.result};
+    }
     var _packet = replay_stream_range(_tx.session, _tx.next_frame);
     if (_packet.kind == "finished") _tx.finished = true;
     else _tx.next_frame += array_length(_packet.values) div 9;
@@ -72,7 +78,7 @@ function replay_stream_poll() {
 
 function replay_stream_ingest(_p) {
     try {
-        if (_p.version != 3 || !is_string(_p.session) || _p.session == "") return "invalid";
+        if (_p.version != 4 || !is_string(_p.session) || _p.session == "") return "invalid";
         var _rx = global.replay_rx;
         if (_p.kind == "hello") {
             if (is_struct(_rx) && _rx.session == _p.session) return "duplicate";
@@ -133,7 +139,7 @@ function replay_stream_ingest(_p) {
 function replay_stream_build_resync_request() {
     var _rx = global.replay_rx;
     if (!is_struct(_rx)) return undefined;
-    return {version: 3, kind: "recovery", session: _rx.session, first: _rx.source.frames};
+    return {version: 4, kind: "recovery", session: _rx.session, first: _rx.source.frames};
 }
 
 function replay_stream_spectate_replay() {
@@ -174,4 +180,94 @@ function replay_spectate_leave() {
     global.paused = false;
     audio_stop_sound(global.loadaudio);
     room_goto(global.room_after_song.quit);
+}
+
+// VSS2 keeps Protocol 3 objects at the consumer boundary. Only frames
+// need a specialized representation; control messages remain tagged.
+function replay_snapshot_keys() {
+    return ["acrit","crit","great","good","miss","early","late","acc_score","ex_score",
+        "max_ex_score","combo","max_combo","gauge","health_ratio","terminal_frame","completed"];
+}
+
+function replay_stream_encode(_b, _p) {
+    if (_p.kind != "frames") {
+        replay_write_value(_b, _p);
+        return;
+    }
+    // Live polling borrows a range. A recovery request supplies a detached
+    // Protocol 3 batch whose frame indices start at zero, unlike its events.
+    var _r, _base, _count;
+    if (struct_exists(_p, "source")) {
+        _r = _p.source;
+        _base = _p.first;
+        _count = _p.count;
+    } else {
+        _r = new Replay();
+        _r.blocks = [_p.values];
+        _r.ledger = _p.ledger;
+        _r.decisions = _p.decisions;
+        _r.changes = _p.changes;
+        _base = 0;
+        _count = array_length(_p.values) / 9;
+        if (!replay_uint(_count, 256) || _count < 1) throw "Invalid replay batch.";
+    }
+    buffer_write(_b, buffer_u8, 4);
+    buffer_write(_b, buffer_string, _p.session);
+    buffer_write(_b, buffer_u32, _p.first);
+    buffer_write(_b, buffer_u16, _count);
+    buffer_write(_b, buffer_string, _p.result.reason);
+    var _keys = replay_snapshot_keys();
+    for (var _i = 0; _i < array_length(_keys); _i++)
+        buffer_write(_b, buffer_f64, variable_struct_get(_p.result, _keys[_i]));
+
+    var _tables = [_r.ledger, _r.decisions, _r.changes];
+    var _from = [], _to = [];
+    var _end = _p.first + _count;
+    for (var _t = 0; _t < 3; _t++) {
+        _from[_t] = replay_source_lower(_tables[_t], _p.first);
+        _to[_t] = replay_source_lower(_tables[_t], _end);
+        buffer_write(_b, buffer_u32, _to[_t] - _from[_t]);
+    }
+    replay_write_frame(_b, _r, _base);
+    for (var _i = _base + 1; _i < _base + _count; _i++) replay_write_delta(_b, _r, _i);
+    for (var _t = 0; _t < 3; _t++)
+        for (var _i = _from[_t]; _i < _to[_t]; _i++)
+            replay_write_observation(_b, _t, _tables[_t][_i]);
+}
+
+// Accept a bounded, inflated body and the independently parsed routing fields.
+function replay_stream_decode(_b, _end, _kind, _first, _count) {
+    if (_end <= 0 || _end > min(buffer_get_size(_b), 524288)
+        || !replay_uint(_kind, 2) || !replay_uint(_count, 256)
+        || !replay_uint(_first, 1000000 - _count) || (_kind == 1) != (_count > 0))
+        throw "Invalid stream header.";
+    buffer_seek(_b, buffer_seek_start, 0);
+    if (_kind != 1) {
+        var _p = replay_read_value(_b, _end);
+        if (buffer_tell(_b) != _end || _p.version != 4 ||
+            _p.kind != (_kind == 0 ? "hello" : "finished") ||
+            (_kind == 0 ? _first != 0 : _p.first != _first)) throw "Invalid stream control.";
+        return _p;
+    }
+    if (buffer_read(_b, buffer_u8) != 4) throw "Invalid stream version.";
+    var _session = replay_read_string(_b, _end);
+    if (buffer_tell(_b) + 6 > _end) throw "Short stream header.";
+    if (buffer_read(_b, buffer_u32) != _first) throw "Stream frame mismatch.";
+    if (buffer_read(_b, buffer_u16) != _count) throw "Stream count mismatch.";
+    var _result = {reason:replay_read_string(_b, _end)};
+    if (buffer_tell(_b) + 140 > _end) throw "Short snapshot.";
+    var _keys = replay_snapshot_keys();
+    for (var _i = 0; _i < array_length(_keys); _i++) {
+        var _v = buffer_read(_b, buffer_f64);
+        if (!replay_number(_v)) throw "Invalid snapshot.";
+        variable_struct_set(_result, _keys[_i], _v);
+    }
+    var _counts = [];
+    repeat (3) array_push(_counts, buffer_read(_b, buffer_u32));
+    if (_counts[0] > 200000 || _counts[1] > 200000 || _counts[2] > _count)
+        throw "Invalid stream observations.";
+    var _r = new Replay();
+    replay_read_blocks(_b, _end, _r, _count, _counts);
+    return {version:4, kind:"frames", session:_session, first:_first, result:_result,
+        values:_r.blocks[0], ledger:_r.ledger, decisions:_r.decisions, changes:_r.changes};
 }

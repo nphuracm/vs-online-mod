@@ -4,9 +4,9 @@
 // Songs stay in Custom Songs/<chart_id>/. Pack metadata is written from
 // GET /api/v1/packs/:id as Custom Songs/pack-<id>/songpack_info.json — the
 // same JSON GET /packs/:id/package puts in the zip — so CSM sees a pack and
-// sha1_file() can track name/description/colors.
+// vs_integrity_file() can track name/description/colors.
 // Local state is working_directory/vsonline.packs.json:
-//   [{ id, name, description, color1, color2, version, infoSha1, songs: [{ id, chartId, kind, name }] }]
+//   [{ id, name, description, color1, color2, version, infoSha256, songs: [{ id, chartId, kind, name }] }]
 // kind 0 = song, 2 = shatter. Unsub removes the list and the info file,
 // never the song folders.
 // ============================================================================
@@ -143,12 +143,12 @@ function vs_packmgr_info_path(_packId)
     return vs_packmgr_dir(_packId) + "songpack_info.json";
 }
 
-function vs_packmgr_info_sha1(_packId)
+function vs_packmgr_info_sha256(_packId)
 {
     var p = vs_packmgr_info_path(_packId);
-    if (file_exists(p)) return sha1_file(p);
+    if (file_exists(p)) return vs_integrity_file(p);
     var abs = vs_songstore_install_path(p);
-    if (file_exists(abs)) return sha1_file(abs);
+    if (file_exists(abs)) return vs_integrity_file(abs);
     return "";
 }
 
@@ -163,13 +163,13 @@ function vs_packmgr_write_info(_packId, _data)
     if (fw < 0) return "";
     file_text_write_string(fw, raw);
     file_text_close(fw);
-    return vs_packmgr_info_sha1(pid);
+    return vs_packmgr_info_sha256(pid);
 }
 
 function vs_packmgr_info_stale(_packId, _data)
 {
-    var expectSha = sha1_string_utf8(vs_packmgr_info_json(_data));
-    var localSha = vs_packmgr_info_sha1(_packId);
+    var expectSha = vs_integrity_string(vs_packmgr_info_json(_data));
+    var localSha = vs_packmgr_info_sha256(_packId);
     if (localSha != "" && localSha == expectSha) return false;
     var p = vs_packmgr_info_path(_packId);
     var local = vs_csm_read_json_file(p);
@@ -497,12 +497,12 @@ function vs_packmgr_check_items(_members)
             {
                 var dn = variable_struct_exists(m, "diffName") ? string(m.diffName) : "";
                 if (dn == "") dn = "finale";
-                var sha = vs_online_chart_sha1(m.chartId, dn);
+                var sha = vs_online_chart_sha256(m.chartId, dn);
                 if (sha != "")
                 {
-                    var item = { chartId: m.chartId, difficulty: vs_online_diff_api(dn), sha1: sha };
-                    var vsm = vs_online_chart_vsm_sha1(m.chartId, dn);
-                    if (vsm != "") item.vsmSha1 = vsm;
+                    var item = { chartId: m.chartId, difficulty: vs_online_diff_api(dn), sha256: sha };
+                    var vsm = vs_online_chart_vsm_sha256(m.chartId, dn);
+                    if (vsm != "") item.vsmSha256 = vsm;
                     array_push(charts, item);
                 }
             }
@@ -511,12 +511,12 @@ function vs_packmgr_check_items(_members)
                 var d = 0;
                 repeat (array_length(diffs))
                 {
-                    var sha2 = vs_online_chart_sha1(m.chartId, diffs[d]);
+                    var sha2 = vs_online_chart_sha256(m.chartId, diffs[d]);
                     if (sha2 != "")
                     {
-                        var it = { chartId: m.chartId, difficulty: diffs[d], sha1: sha2 };
-                        var v2 = vs_online_chart_vsm_sha1(m.chartId, diffs[d]);
-                        if (v2 != "") it.vsmSha1 = v2;
+                        var it = { chartId: m.chartId, difficulty: diffs[d], sha256: sha2 };
+                        var v2 = vs_online_chart_vsm_sha256(m.chartId, diffs[d]);
+                        if (v2 != "") it.vsmSha256 = v2;
                         array_push(charts, it);
                     }
                     d++;
@@ -799,7 +799,7 @@ function vs_packmgr_install_finish(_ok)
             color1: (st.info != undefined) ? st.info.color1 : 0,
             color2: (st.info != undefined) ? st.info.color2 : 0,
             version: st.version,
-            infoSha1: infoSha,
+            infoSha256: infoSha,
             songs: st.members
         });
     }

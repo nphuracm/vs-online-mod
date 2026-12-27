@@ -9,7 +9,7 @@ function vs_folder_fixture(_name, _source)
 {
     var from = buffer_load(program_directory + _source);
     var size = buffer_get_size(from);
-    var entry = { name: _name, size: size, bytes: buffer_base64_encode(from, 0, size), sha1: string_lower(buffer_sha1(from, 0, size)) };
+    var entry = { name: _name, size: size, bytes: buffer_base64_encode(from, 0, size), sha256: string_lower(replay_hash_buffer(from, size)) };
     buffer_delete(from);
     return entry;
 }
@@ -18,7 +18,7 @@ function vs_folder_text(_name, _text)
     var size = string_byte_length(_text);
     var from = buffer_create(size, buffer_fixed, 1);
     buffer_write(from, buffer_text, _text);
-    var entry = { name: _name, size: size, bytes: buffer_base64_encode(from, 0, size), sha1: string_lower(buffer_sha1(from, 0, size)) };
+    var entry = { name: _name, size: size, bytes: buffer_base64_encode(from, 0, size), sha256: string_lower(replay_hash_buffer(from, size)) };
     buffer_delete(from);
     return entry;
 }
@@ -54,7 +54,7 @@ var songInfo = vs_folder_text("info.json", json_stringify({ bpm_display: "120-14
 var largeSize = 13 * 1024 * 1024;
 var large = buffer_create(largeSize, buffer_fixed, 1);
 buffer_poke(large, largeSize - 1, buffer_u8, 73);
-var first = { name: "large.wav", size: largeSize, sha1: string_lower(buffer_sha1(large, 0, largeSize)),
+var first = { name: "large.wav", size: largeSize, sha256: string_lower(replay_hash_buffer(large, largeSize)),
     offset: 0, bytes: buffer_base64_encode(large, 0, 8388608) };
 var last = struct_copy(first);
 last.offset = 8388608;
@@ -62,6 +62,9 @@ last.bytes = buffer_base64_encode(large, last.offset, largeSize - last.offset);
 buffer_delete(large);
 var items = [first, cover, mpf, text, vsv, raw, chartFile, songInfo];
 run.manifest = { mountCount: array_length(items), entries: items };
+var expected = {};
+for (var j=0;j<array_length(items);j++) variable_struct_set(expected,items[j].name,items[j].sha256);
+run.manifest.distributionDigest = vs_integrity_digest(expected,"VSOL/distribution");
 var manifestError = vs_live_check_manifest(run.manifest);
 if (!vs_folder_probe(manifestError == "", "mount does not require playback roles " + manifestError)) exit;
 run.manifest.entry = { chart: chartFile.name, audio: first.name };
@@ -74,7 +77,7 @@ why = vs_live_mount_batch(run, { revision: run.revision, cursor: 0, offset: 8388
     files: [last, cover, mpf, text, vsv, raw, chartFile, songInfo] });
 if (!vs_folder_probe(why == "" && run.chunkBuffer == -1, "finish partial file " + why)) exit;
 if (!vs_folder_probe(source.seal() && !source.exists("../probe.png"), "seal and scope")) exit;
-if (!vs_folder_probe(source.file_size(first.name) == largeSize && source.sha1(first.name) == first.sha1, "assembled file size and hash")) exit;
+if (!vs_folder_probe(source.file_size(first.name) == largeSize && source.sha256(first.name) == first.sha256, "assembled file size and hash")) exit;
 var chart = load_text_chart("", "FINALE", source, chartFile.name, false);
 if (!vs_folder_probe(array_length(chart.notes) == 2 && chart.notes[1].time == 2205 && chart.notes[1].lane == 3
     && vs_csm_note_extra_get(chart.notes[1].extra, 1, undefined) == 1761, "CSM preserves reverse holds in memory")) exit;
@@ -83,7 +86,7 @@ if (!vs_folder_probe(array_length(paths) == 1 && paths[0] == "story.TXT", "case-
 var lines = csm_chart_text_lines(source.read_text("OTHER/path/story.txt"));
 if (!vs_folder_probe(lines[0] == "hello" && lines[1] == "world", "external text")) exit;
 var node = source.read_buffer("opaque/blob.bin");
-if (!vs_folder_probe(csm_chart_buffer_text(node, 4) == "data" && source.sha1("opaque/blob.bin") == raw.sha1, "generic binary")) exit;
+if (!vs_folder_probe(csm_chart_buffer_text(node, 4) == "data" && source.sha256("opaque/blob.bin") == raw.sha256, "generic binary")) exit;
 buffer_delete(node);
 var invalid = buffer_create(16, buffer_fixed, 1);
 buffer_fill(invalid, 0, buffer_u8, 0, 16);

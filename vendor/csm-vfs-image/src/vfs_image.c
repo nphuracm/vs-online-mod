@@ -8,23 +8,13 @@
 #define MAX_BYTES (64u * 1024u * 1024u)
 #define MAX_DIMENSION 8192u
 
-/* GameMaker passes the hex form of buffer_get_address(). Only the binding
- * may make these calls. It must lend live buffers for the full call. */
-static uintptr_t buffer_address(const char *text)
+/* Same numeric pointer ABI as the replay buffers. Windows x64 user-space
+ * addresses fit exactly in the runner's double. */
+static uintptr_t buffer_address(double value)
 {
-    uintptr_t address = 0;
-    unsigned digits = 0;
-    if (!text) return 0;
-    if (text[0] == '0' && (text[1] == 'x' || text[1] == 'X')) text += 2;
-    for (; *text; ++text) {
-        unsigned c = (unsigned char)*text, digit;
-        if (c >= '0' && c <= '9') digit = c - '0';
-        else if ((c | 32u) >= 'a' && (c | 32u) <= 'f') digit = (c | 32u) - 'a' + 10u;
-        else return 0;
-        if (++digits > sizeof(address) * 2u) return 0;
-        address = (address << 4) | digit;
-    }
-    return address >= 65536u ? address : 0;
+    if (!(value >= 65536 && value <= 9007199254740991.0)) return 0;
+    uintptr_t address = (uintptr_t)value;
+    return (double)address == value ? address : 0;
 }
 
 static const GUID *image_format(const BYTE *bytes)
@@ -36,7 +26,7 @@ static const GUID *image_format(const BYTE *bytes)
     return NULL;
 }
 
-static double read_image(const char *input, double length, const char *output, double capacity)
+static double read_image(double input, double length, double output, double capacity)
 {
     if (!(length >= 8 && length <= MAX_BYTES) || length != (UINT)length) return 0;
     uintptr_t src = buffer_address(input);
@@ -92,14 +82,14 @@ done:
     return layout;
 }
 
-EXPORT double csm_vfs_image_version(void) { return 1; }
+EXPORT double csm_vfs_image_version(void) { return 2; }
 
-EXPORT double csm_vfs_image_layout(const char *input, double length)
+EXPORT double csm_vfs_image_layout(double input, double length)
 {
-    return read_image(input, length, NULL, 0);
+    return read_image(input, length, 0, 0);
 }
 
-EXPORT double csm_vfs_image_decode(const char *input, double length, const char *output, double capacity)
+EXPORT double csm_vfs_image_decode(double input, double length, double output, double capacity)
 {
     return output ? read_image(input, length, output, capacity) : 0;
 }

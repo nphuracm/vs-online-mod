@@ -9,7 +9,7 @@ if test (count $argv) -gt 1
     echo 'Usage: ./dist_build.fish [--image-dll DLL] [--reaver-dll DLL] [path-to-Custom-Gimmicks-Mod]' >&2
     exit 1
 end
-for tool in tar zip unzip
+for tool in python3 zip unzip
     if not command -q $tool
         echo "dist_build: $tool is not on PATH" >&2
         exit 1
@@ -38,7 +38,7 @@ if set -q _flag_image_dll
     set image_dll (realpath -- $_flag_image_dll)
     or exit 1
 end
-for file in $image_dll $mod_dir/codes/gml_GlobalScript_csm_vfs_image.gml $mod_dir/vendor/csm-vfs-image/src/vfs_image.c
+for file in $image_dll $mod_dir/codes/gml_GlobalScript_csm_vfs_image.gml
     if not test -s $file
         echo "dist_build: missing bundled CSM VFS image component: $file" >&2
         exit 1
@@ -60,27 +60,15 @@ function clean_dist_stage --on-event fish_exit --inherit-variable scratch
     rm -rf -- $scratch
 end
 
-function make_mod_zip --inherit-variable scratch --argument-names source folder archive image_dll
+function make_mod_zip --inherit-variable scratch --inherit-variable mod_dir --argument-names source folder archive image_dll
     if not test -f $source/codepatches.json
         echo "dist_build: no codepatches.json in $source" >&2
         return 1
     end
     set -l tree (mktemp -d -- $scratch/payload.XXXXXX)
     or return 1
-    mkdir -- $tree/$folder
+    python3 $mod_dir/tools/stage_mod.py $source $tree/$folder
     or return 1
-    tar -C $source -cf - \
-        --exclude=.git --exclude=.github --exclude=.cursor \
-        --exclude=.vscode --exclude=.idea --exclude=.editorconfig --exclude=.gitignore \
-        --exclude=.DS_Store --exclude=dist --exclude=tests --exclude=node_modules \
-        --exclude=__pycache__ --exclude=dist_build.fish --exclude='*.csx' \
-        --exclude='./vendor/csm-vfs-image/build' . \
-        | tar -C $tree/$folder -xf -
-    set -l pipe_status $pipestatus
-    if test $pipe_status[1] -ne 0; or test $pipe_status[2] -ne 0
-        echo "dist_build: could not stage $source" >&2
-        return 1
-    end
     if test -n "$image_dll"
         mkdir -p -- $tree/$folder/raw
         and cp -- $image_dll $tree/$folder/raw/csm_vfs_image.dll

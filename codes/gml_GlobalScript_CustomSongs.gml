@@ -89,6 +89,7 @@ function vs_csm_bounded_chart_valid(_chart)
 function vs_csm_parse_chart_lines(lines, modDefinition, source)
 {
     var notes = [];
+    var ordered = true;
     var skipped = 0;
     for (var i = 0; i < array_length(lines); i++)
     {
@@ -128,8 +129,11 @@ function vs_csm_parse_chart_lines(lines, modDefinition, source)
             }
         }
 
+        var count = array_length(notes);
+        if (count > 0 && time < notes[count - 1].time) ordered = false;
         array_push(notes,
         {
+            sourceRow: i,
             time: time,
             type: type,
             lane: lane,
@@ -138,10 +142,16 @@ function vs_csm_parse_chart_lines(lines, modDefinition, source)
         });
     }
 
-    array_sort(notes, function(a, b)
+    // LoadSong applies BPM changes in sequence. A hold at the same time
+    // must stay on the same side of that change as in the server's stable sort.
+    if (!ordered)
     {
-        return a.time - b.time;
-    });
+        array_sort(notes, function(a, b)
+        {
+            if (a.time == b.time) return a.sourceRow - b.sourceRow;
+            return sign(a.time - b.time);
+        });
+    }
     vs_csm_play_log("loaded " + source + " notes=" + string(array_length(notes)) + " skip=" + string(skipped));
     return
     {

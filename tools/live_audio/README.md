@@ -2,7 +2,7 @@
 
 See [Scripted Download Play](scripted-play.md) for the launch function and blind Worldcross rounds.
 
-Download Play supplies the authorized song files to the CSM memory source and retains their relative paths. Catalog-authorized mounts include every file. Restricted scripted and blind mounts omit known sibling difficulty `.vsc` and `.vsm` files while keeping shared assets and modifier files. No mount adds the song to the local library.
+Download Play supplies the authorized song files to the CSM memory source and retains their relative paths. Ordinary menu mounts include every file. Scripted and blind mounts omit known sibling difficulty `.vsc` and `.vsm` files while keeping shared assets and modifier files. No mount adds the song to the local library.
 
 Download Play requires the Custom audio setting and a Reaver build that accepts VFS files up to 64 MiB. In the Downloader, the button reads **DLPlay**. If the player selects GameMaker audio, Download Play cannot start. Installed charts can still use GameMaker audio.
 
@@ -20,11 +20,11 @@ Download Play supports standard custom charts and BACKSTAGE audio. A gimmick mod
 
 ## Server
 
-The server includes `liveRevision` in the song detail. `GET /api/v1/songs/:id/live?difficulty=finale&revision=…` requires an account and uses the catalog visibility rule.
+The server includes `liveRevision` in the song detail. `GET /api/v1/songs/:id/live?difficulty=finale&revision=…` requires an account and checks the song audience.
 
 The client requests the manifest with `mount=1`. It checks the size of each file and the total before downloading. The client reads `GET /api/v1/songs/:id/live/files` with a file cursor and byte offset. Each response contains at most 8 MiB of file data before base64 encoding. The server returns HTTP 409 if the pinned revision changes. The client verifies each completed file against the manifest. The mount accepts up to 4,096 files, 64 MiB per file, and 256 MiB in total.
 
-The transport applies these limits to each transferred file. Catalog-authorized mounts include the complete folder. Restricted scripted and blind mounts omit known sibling difficulty `.vsc` and `.vsm` files; they still transfer other files without inspecting their contents. The manifest names the playback resources. CSM and Reaver read those resources from the mount. Their limits on chart parsing and audio decoding still apply.
+The transport applies these limits to each transferred file. Ordinary menu mounts include the complete folder. Scripted and blind mounts omit known sibling difficulty `.vsc` and `.vsm` files. They still transfer other files without inspecting their contents. The manifest names the playback resources. CSM and Reaver read those resources from the mount. Their limits on chart parsing and audio decoding still apply.
 
 The response includes `canInstall`, which controls the offer after solo results. The server currently returns true. To add a play-only rule, apply it to every install and export route. Pack exports must use the same rule. The rule cannot prevent a modified client from retaining playback bytes.
 

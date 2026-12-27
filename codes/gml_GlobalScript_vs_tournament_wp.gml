@@ -157,6 +157,7 @@ function vs_tournament_wp_join(_rawCode)
         vs_tournament_wp_status("Waiting to submit the previous tournament result.");
         return false;
     }
+    vs_lobby_log("tournament claiming seat");
     vs_tournament_wp_status("Claiming tournament seat...");
     // The seat card is the profile card the game reports in stock Worldcross
     // (SendPlayerInfoPacket): raw rating and highest class, not a B40 guess.
@@ -170,6 +171,7 @@ function vs_tournament_wp_join(_rawCode)
         if (attached != vs_tournament_link()) return;
         if (!_ok || !is_struct(_data) || !variable_struct_exists(_data, "match"))
         {
+            vs_lobby_log("tournament claim failed status=" + string(_httpStatus));
             if (is_struct(attached)) attached.interrupt("claim rejected");
             vs_tournament_wp_status("Could not claim this tournament seat.");
             return;
@@ -192,6 +194,7 @@ function vs_tournament_wp_join(_rawCode)
         tournamentState.waitRoundId = "";
         tournamentState.waitPollAt = 0;
         vs_tournament_wp_options_apply(tournamentState.match);
+        vs_lobby_log("tournament seat claimed; opening socket");
         vs_ws_connect("/api/v1/matches/" + tournamentState.code + "/ws", vs_online_token());
         if (instance_exists(obj_multiplayer_lobby)) obj_multiplayer_lobby.updateButtons();
         if (is_struct(attached)) attached.claimed = true;
@@ -208,41 +211,54 @@ function vs_tournament_wp_status(_text)
     show_debug_message("VS Tournament: " + string(_text));
 }
 
+// Only own a preference while it is locked. An unlocked row is live user
+// state, including edits made while the confirmation menu is open.
+function vs_tournament_wp_override(_saved, _key, _value)
+{
+    if (_value != undefined)
+    {
+        if (!variable_struct_exists(_saved, _key))
+            variable_struct_set(_saved, _key, variable_global_get(_key));
+        variable_global_set(_key, _value);
+    }
+    else if (variable_struct_exists(_saved, _key))
+    {
+        variable_global_set(_key, variable_struct_get(_saved, _key));
+        variable_struct_remove(_saved, _key);
+    }
+}
+
 function vs_tournament_wp_options_apply(_match)
 {
-    if (!is_struct(_match)) return;
-    var opts = struct_get_fallback(_match, "roomOptions", {});
-    if (!is_struct(opts)) return;
-    var saved = variable_global_exists("vs_tournament_wp_saved_options")
-        ? global.vs_tournament_wp_saved_options : undefined;
-    if (saved == undefined)
+    if (_match.status == "complete" || _match.status == "cancelled")
     {
-        saved = {
-            autoplay: variable_global_exists("op_autoplay") ? global.op_autoplay : false,
-            mirror: variable_global_exists("op_mirror") ? global.op_mirror : false,
-            note_speed: variable_global_exists("op_note_speed") ? global.op_note_speed : 5
-        };
-        global.vs_tournament_wp_saved_options = saved;
+        vs_tournament_wp_options_restore();
+        return;
     }
-    global.op_autoplay = saved.autoplay;
-    global.op_mirror = saved.mirror;
-    global.op_note_speed = saved.note_speed;
-    if (variable_struct_exists(opts, "autoplay")) global.op_autoplay = opts.autoplay != 0;
-    else global.op_autoplay = false;
-    if (variable_struct_exists(opts, "mirror")) global.op_mirror = opts.mirror != 0;
-    if (variable_struct_exists(opts, "note_speed")) global.op_note_speed = opts.note_speed;
+    var opts = struct_get_fallback(_match, "roomOptions", {});
+    if (_match.status == "in_progress")
+    {
+        var round = vs_tournament_wp_current_round(_match);
+        if (is_struct(round) && is_struct(struct_get_fallback(round, "roomOptions", undefined)))
+            opts = round.roomOptions;
+    }
+    if (!variable_global_exists("vs_tournament_wp_saved_options")
+        || !is_struct(global.vs_tournament_wp_saved_options))
+        global.vs_tournament_wp_saved_options = {};
+    var saved = global.vs_tournament_wp_saved_options;
+    vs_tournament_wp_override(saved, "op_autoplay", false);
+    vs_tournament_wp_override(saved, "op_mirror", struct_get_fallback(opts, "mirror", undefined));
+    vs_tournament_wp_override(saved, "op_note_speed", struct_get_fallback(opts, "note_speed", undefined));
 }
 
 function vs_tournament_wp_options_restore()
 {
     if (!variable_global_exists("vs_tournament_wp_saved_options")) return;
     var saved = global.vs_tournament_wp_saved_options;
-    if (is_struct(saved))
-    {
-        global.op_autoplay = struct_get_fallback(saved, "autoplay", false);
-        global.op_mirror = struct_get_fallback(saved, "mirror", false);
-        global.op_note_speed = struct_get_fallback(saved, "note_speed", 5);
-    }
+    if (!is_struct(saved)) return;
+    var keys = variable_struct_get_names(saved);
+    for (var i = 0; i < array_length(keys); i++)
+        vs_tournament_wp_override(saved, keys[i], undefined);
     global.vs_tournament_wp_saved_options = undefined;
 }
 
@@ -250,6 +266,7 @@ function vs_tournament_wp_leave()
 {
     var st = vs_tournament_wp_state();
     if (!st.active) return;
+    vs_lobby_log("tournament leave requested");
     var link = vs_tournament_link();
     if (is_struct(link)) { link.cancel(); return; }
     var code = string(st.code);
@@ -273,6 +290,11 @@ function vs_tournament_wp_receive(_frame)
 {
     if (!is_struct(_frame)) return;
     var typ = string(struct_get_fallback(_frame, "type", ""));
+    if (typ == "replay_resume")
+    {
+        vs_evidence_resume(_frame);
+        return;
+    }
     if (typ == "score")
     {
         vs_tournament_wp_receive_score(_frame);
@@ -282,8 +304,26 @@ function vs_tournament_wp_receive(_frame)
         : (typ == "event" ? struct_get_fallback(_frame, "match", undefined) : undefined);
     if (!is_struct(snapshot)) return;
     var st = vs_tournament_wp_state();
-    if (is_struct(vs_tournament_link()) && is_struct(st.match) && st.match.code == snapshot.code
+    if (is_struct(st.match) && st.match.code == snapshot.code
         && struct_get_fallback(snapshot, "sequence", 0) < struct_get_fallback(st.match, "sequence", 0)) return;
+    if (instance_exists(obj_multiplayer_lobby))
+    {
+        var menu = obj_multiplayer_lobby.confirmMenu;
+        if (menu != undefined && instance_exists(menu) && variable_instance_exists(menu, "tournament_job"))
+        {
+            var job = menu.tournament_job;
+            if (job.revision != snapshot.optionsRevision || job.code != string(snapshot.code)
+                || job.roundId != vs_tournament_wp_round_id(vs_tournament_wp_current_round(snapshot))
+                || (snapshot.status != "waiting_for_players" && snapshot.status != "ready"))
+            {
+                vs_song_preflight_close(menu);
+                obj_multiplayer_lobby.confirmMenu = undefined;
+                vs_tournament_wp_status("Room settings changed. Please confirm again.");
+            }
+        }
+    }
+    if (!is_struct(st.match) || struct_get_fallback(st.match, "sequence", -1) != struct_get_fallback(snapshot, "sequence", -1))
+        vs_lobby_log("tournament state=" + string(struct_get_fallback(snapshot, "status", "")) + " sequence=" + string(struct_get_fallback(snapshot, "sequence", -1)));
     st.match = snapshot;
     st.active = true;
     var ev = struct_get_fallback(_frame, "event", undefined);
@@ -315,7 +355,6 @@ function vs_tournament_wp_receive(_frame)
         // Resolve the reason immediately instead of playing through the poll interval.
         var attached = vs_tournament_link();
         if (is_struct(attached) && attached.phase == "paired") attached.pollAt = 0;
-        vs_tournament_wp_options_restore();
         vs_tournament_wp_cancel_countdown();
         vs_tournament_wp_drop_stage();
     }
@@ -448,6 +487,7 @@ function vs_tournament_wp_ws_drop(_why)
     if (status == "complete" || status == "cancelled") return true;
     if (!struct_get_fallback(st, "retryWait", false))
     {
+        vs_lobby_log("tournament socket dropped; reconnect pending state=" + status);
         st.retryWait = true;
         var retry = {expectedCode: st.code};
         var linked = is_struct(vs_tournament_link());
@@ -505,6 +545,7 @@ function vs_tournament_wp_schedule_countdown()
     var deadline = startMs - offset;
     if (deadline < current_time - 5000)
     {
+        vs_lobby_log("tournament countdown missed round=" + string(round.id) + " lateMs=" + string(current_time - deadline));
         st.launchedRoundId = string(round.id);
         st.statusText = "Round in progress";
         st.statusUntil = current_time + 5000;
@@ -615,19 +656,24 @@ function vs_tournament_wp_stock_error(_round)
     var diff = string(struct_get_fallback(_round, "difficulty", ""));
     var sid = vs_online_song_id_from_chart(chartId);
     if (!variable_global_exists("song_list") || sid < 0 || sid >= array_length(global.song_list))
-        return "This build does not contain the round chart.";
+        return "The stock song is missing from your song list.";
+    var slot = vs_stock_index(diff);
+    if (slot < 0) return "The round uses an unsupported stock difficulty.";
+    var expectedSha = string_lower(string(struct_get_fallback(_round, "sha256", "")));
+    if (expectedSha == "") return "The server sent no chart hash for this round.";
+
+    // Hash the official .vsb, not a custom chart with the same ID.
     var song = global.song_list[sid];
-    var actualSha = vs_online_chart_sha1_song(song, diff);
-    var expectedSha = string_lower(string(struct_get_fallback(_round, "sha1", "")));
-    if (actualSha == "" || expectedSha == "" || string_lower(actualSha) != expectedSha)
-        return "Your stock chart differs from the round. Update the game.";
+    var actualSha = vs_stock_digest(song.chart_id, slot, true);
+    if (actualSha == "") return "Cannot read the local stock chart for this difficulty.";
+    if (actualSha != expectedSha) return "The local stock chart does not match the round chart.";
     return "";
 }
 
 // Stage the round's pinned folder, then ready. Blind rounds carry no chart
 // identity in the snapshot, so the mount is asked for the pin instead of
 // verifying one; the server hands out the pinned revision either way.
-function vs_tournament_wp_prepare(_round)
+function vs_tournament_wp_prepare(_round, _revision)
 {
     var st = vs_tournament_wp_state();
     if (!st.active || !is_struct(_round)) return false;
@@ -644,7 +690,7 @@ function vs_tournament_wp_prepare(_round)
         }
         vs_live_discard();
     }
-    var context = { roundId: vs_tournament_wp_round_id(_round), code: string(st.code) };
+    var context = { roundId: vs_tournament_wp_round_id(_round), code: string(st.code), revision: _revision };
     var expected = undefined;
     var chartId = string(struct_get_fallback(_round, "chartId", ""));
     if (chartId != "")
@@ -687,28 +733,7 @@ function vs_tournament_wp_prepared(_run, _why)
         vs_tournament_wp_status("Could not prepare the chart: " + string(_why));
         return;
     }
-    vs_tournament_wp_post_ready(true);
-}
-
-function vs_tournament_wp_set_ready(_ready)
-{
-    var st = vs_tournament_wp_state();
-    var round = vs_tournament_wp_current_round(st.match);
-    if (!st.active || round == undefined)
-    {
-        vs_tournament_wp_status("Waiting for the operator to select a chart.");
-        return;
-    }
-    if (!_ready) { vs_tournament_wp_post_ready(false); return; }
-    if (!vs_tournament_wp_is_stock(round))
-    {
-        if (vs_tournament_wp_staged(round) != undefined) { vs_tournament_wp_post_ready(true); return; }
-        vs_tournament_wp_prepare(round);
-        return;
-    }
-    var why = vs_tournament_wp_stock_error(round);
-    if (why != "") { vs_tournament_wp_status(why); return; }
-    vs_tournament_wp_post_ready(true);
+    vs_tournament_wp_post_ready(true, context.revision);
 }
 
 // CONFIRM opens the stock confirmation settings menu (the same settings-only
@@ -716,12 +741,21 @@ function vs_tournament_wp_set_ready(_ready)
 // own confirm, exactly like the stock room: the pad never readies directly.
 function vs_tournament_wp_confirm(_round)
 {
+    if (!vs_tournament_wp_fps_ok()) return;
     var st = vs_tournament_wp_state();
     if (!st.active || !is_struct(_round)) return;
     if (!instance_exists(obj_multiplayer_lobby)) return;
     if (obj_multiplayer_lobby.confirmMenu != undefined && instance_exists(obj_multiplayer_lobby.confirmMenu)) return;
-    var job = { code: string(st.code), roundId: vs_tournament_wp_round_id(_round) };
+    var job = { code: string(st.code), roundId: vs_tournament_wp_round_id(_round), revision: st.match.optionsRevision };
     var menu = vs_song_preflight_create(method(job, vs_tournament_wp_confirmed));
+    menu.tournament_job = job;
+    var saved = global.vs_tournament_wp_saved_options;
+    for (var i = 0; is_struct(saved) && i < array_length(menu.options); i++)
+    {
+        var option = menu.options[i];
+        if (variable_struct_exists(option, "prop") && variable_struct_exists(saved, option.prop[1]))
+            option.tournament_locked = true;
+    }
     obj_multiplayer_lobby.confirmMenu = menu;
 }
 
@@ -737,48 +771,62 @@ function vs_tournament_wp_confirmed(_unused)
     {
         var why = vs_tournament_wp_stock_error(round);
         if (why != "") { vs_tournament_wp_status(why); return; }
-        vs_tournament_wp_post_ready(true);
-        return;
     }
-    // An unready keeps its staged folder, so confirming again must commit the
-    // existing stage instead of re-entering the mount path (which would return
-    // without ever posting the vote).
-    if (vs_tournament_wp_staged(round) != undefined)
+    else if (vs_tournament_wp_staged(round) == undefined)
     {
-        vs_tournament_wp_post_ready(true);
+        vs_tournament_wp_prepare(round, revision);
         return;
     }
-    vs_tournament_wp_prepare(round);
+    vs_tournament_wp_post_ready(true, revision);
 }
 
 // HTTP callbacks must not capture enclosing locals under VSML, so the vote is
 // carried in the room state instead.
-function vs_tournament_wp_post_ready(_ready)
+function vs_tournament_wp_fps_ok()
 {
+    // Check the selected cap, not transient drops in measured FPS.
+    if (global.op_fpscap >= 1 && global.op_fpscap <= 9) return true;
+    vs_tournament_wp_status("System Options: set Target FPS to 60-1000 (240 recommended).");
+    return false;
+}
+
+function vs_tournament_wp_post_ready(_ready, _revision)
+{
+    if (_ready && !vs_tournament_wp_fps_ok()) return;
     var st = vs_tournament_wp_state();
     var match = st.match;
     var round = vs_tournament_wp_current_round(match);
     if (!st.active || round == undefined) return;
+    if (match.optionsRevision != _revision)
+    {
+        vs_lobby_log("tournament ready blocked revision=" + string(_revision) + " current=" + string(match.optionsRevision));
+        vs_tournament_wp_status("Room settings changed. Please confirm again.");
+        return;
+    }
     st.pendingReady = _ready;
-    var body = { roundId: round.id, optionsRevision: match.optionsRevision, ready: _ready };
+    var body = { roundId: round.id, optionsRevision: _revision, ready: _ready };
     var link = vs_tournament_link();
     if (is_struct(link)) body.attemptId = link.attemptId;
+    vs_lobby_log("tournament ready=" + string(_ready) + " round=" + string(round.id) + " revision=" + string(_revision));
     vs_online_post_json("/api/v1/matches/" + st.code + "/ready", body, function(_ok, _data, _status)
     {
         var tournamentState = vs_tournament_wp_state();
         if (!tournamentState.active) return;
         if (_ok && is_struct(_data) && variable_struct_exists(_data, "match"))
         {
+            vs_lobby_log("tournament ready acknowledged");
             if (tournamentState.code == _data.match.code) vs_tournament_wp_receive({ type: "snapshot", match: _data.match });
             tournamentState.pendingReady = false;
             return;
         }
+        vs_lobby_log("tournament ready failed status=" + string(_status));
         vs_tournament_wp_status("Readiness update failed.");
         // A rejected vote usually means the round moved on (new chart, new
         // revision). Drop the staged folder so the next CONFIRM re-reads it; a
         // transport failure keeps it, so a retry costs no download.
         if (tournamentState.pendingReady && _status >= 400 && _status < 500)
             vs_tournament_wp_drop_stage();
+        tournamentState.pendingReady = false;
     });
 }
 
@@ -826,7 +874,7 @@ function vs_tournament_wp_step()
         }
         if (canReady && localReady)
         {
-            vs_tournament_wp_set_ready(false);
+            vs_tournament_wp_post_ready(false, st.match.optionsRevision);
             play_se(sfx_songsel_beginsong);
         }
         else if (struct_get_fallback(st, "countdownUntil", 0) <= 0)
@@ -858,7 +906,7 @@ function vs_tournament_wp_start_round()
             return;
         }
         st.launchedRoundId = vs_tournament_wp_round_id(round);
-        global.vs_tournament_wp_playing = { roundId: round.id, chartId: staged.cid, sha1: staged.sha,
+        global.vs_tournament_wp_playing = { roundId: round.id, chartId: staged.cid, sha256: staged.sha,
             difficulty: staged.diff, source: "song", startedAt: current_time, requestId: requestId,
             launchGeneration: launchGeneration };
         // The results screen lives in its own room; `clear_room` is where the
@@ -880,6 +928,7 @@ function vs_tournament_wp_start_round()
             link.launchTime = current_time;
             vs_lobby_log("sync launch samples=" + string(link.samples));
         }
+        vs_tournament_wp_options_apply(match);
         if (vs_live_start(staged, opts)) return;
         if (is_struct(link)) link.interrupt("Download Play launch failed");
         global.vs_tournament_wp_playing = undefined;
@@ -900,8 +949,9 @@ function vs_tournament_wp_start_round()
     var sid = vs_online_song_id_from_chart(chartId);
     st.launchedRoundId = vs_tournament_wp_round_id(round);
     global.vs_tournament_wp_playing = { roundId: round.id, chartId: chartId,
-        sha1: string(struct_get_fallback(round, "sha1", "")), difficulty: diff, source: "stock",
+        sha256: string(struct_get_fallback(round, "sha256", "")), difficulty: diff, source: "stock",
         startedAt: current_time, requestId: requestId, launchGeneration: launchGeneration };
+    vs_tournament_wp_options_apply(match);
     start_song(sid, diffSlot, { clear_room: scene_multiplayer_lobby, results_room: scene_multiplayer_waiting_room,
         start_sound: vs_online_start_sound(), song: global.song_list[sid] });
     if (!global.started_song)
@@ -952,17 +1002,25 @@ function vs_tournament_wp_submit_result()
         link.finish();
     }
     var prefix = is_struct(link) ? "\"attemptId\":\"" + vs_online_json_esc(link.attemptId) + "\"," : "";
-    var resultJson = "{" + prefix + "\"roundId\":\"" + vs_online_json_esc(play.roundId)
+    // Keep the fractional score for replay matching and whole-point rounding at the desk.
+    var _integrity = vs_integrity_current();
+    if (!is_struct(_integrity)) {
+        vs_lobby_log("tournament result blocked: integrity unavailable round=" + string(play.roundId));
+        vs_tournament_wp_status("Submission refused: invalid resources or Gimmick Offset.");
+        return;
+    }
+    var resultJson = "{\"gameplayDigest\":\"" + _integrity.manifest.digest + "\",\"gimmickOffsetMs\":" + json_stringify(_integrity.offset) + "," + prefix + "\"roundId\":\"" + vs_online_json_esc(play.roundId)
         + "\",\"requestId\":\"" + vs_online_json_esc(play.requestId)
         + "\",\"chartId\":\"" + vs_online_json_esc(play.chartId)
-        + "\",\"sha1\":\"" + vs_online_json_esc(play.sha1)
+        + "\",\"sha256\":\"" + vs_online_json_esc(play.sha256)
         + "\",\"difficulty\":\"" + vs_online_json_esc(string_lower(play.difficulty)) + "\""
-        + ",\"score\":" + string(global.currentscore)
+        + ",\"score\":" + string_format(global.currentscore, 0, 10)
         + ",\"acrit\":" + string(global.count_acrit) + ",\"crit\":" + string(global.count_crit)
         + ",\"great\":" + string(global.count_great) + ",\"good\":" + string(global.count_good)
         + ",\"miss\":" + string(global.count_miss) + ",\"maxCombo\":" + string(global.maxcombo)
         + ",\"noteCount\":" + string(global.notecount)
         + ",\"clearType\":" + string(vs_online_score_clear_type())
+        + (global.std_dev.mean.count > 0 ? ",\"averageHitErrorMs\":" + string_format(global.std_dev.mean.value, 0, 6) : "")
         + ",\"earlyCrit\":" + string(global.count_early_crit) + ",\"lateCrit\":" + string(global.count_late_crit)
         + ",\"earlyGreat\":" + string(global.count_early_great) + ",\"lateGreat\":" + string(global.count_late_great)
         + ",\"earlyGood\":" + string(global.count_early_good) + ",\"lateGood\":" + string(global.count_late_good)
@@ -972,7 +1030,7 @@ function vs_tournament_wp_submit_result()
     global.vs_tournament_wp_pending_result = { code: st.code, roundId: play.roundId,
         requestId: play.requestId, json: resultJson, retryAt: current_time, attempts: 0, busy: false };
     st.waitRoundId = string(play.roundId);
-    vs_lobby_log("tournament result submit round=" + string(play.roundId) + " score=" + string(global.currentscore));
+    vs_lobby_log("tournament result submit round=" + string(play.roundId) + " request=" + string(play.requestId) + " score=" + string(global.currentscore));
     vs_tournament_wp_status("Submitting tournament result...");
     global.vs_tournament_wp_playing = undefined;
     vs_tournament_wp_send_pending_result();
@@ -1001,6 +1059,7 @@ function vs_tournament_wp_result_done(_requestId, _ok, _data, _status)
     if (_ok && is_struct(_data) && variable_struct_exists(_data, "match"))
     {
         global.vs_tournament_wp_pending_result = undefined;
+        vs_evidence_match_ready(pending);
         vs_lobby_log("tournament result accepted round=" + string(pending.roundId));
         var tournamentState = vs_tournament_wp_state();
         if (tournamentState.active && tournamentState.code == pending.code)
@@ -1010,7 +1069,7 @@ function vs_tournament_wp_result_done(_requestId, _ok, _data, _status)
     if (_status == 400 || _status == 403 || _status == 404 || _status == 409 || _status == 422)
     {
         global.vs_tournament_wp_pending_result = undefined;
-        vs_lobby_log("tournament result rejected status=" + string(_status) + " data=" + string(_data));
+        vs_lobby_log("tournament result rejected round=" + string(pending.roundId) + " request=" + string(_requestId) + " status=" + string(_status));
         vs_tournament_wp_status("The server rejected the tournament result.");
         var link = vs_tournament_link();
         // The partner's depletion can cancel the match before our last result arrives.
@@ -1019,6 +1078,7 @@ function vs_tournament_wp_result_done(_requestId, _ok, _data, _status)
     }
     pending.attempts += 1;
     var retryMs = min(30000, 1000 * power(2, min(pending.attempts, 5)));
+    vs_lobby_log("tournament result retry round=" + string(pending.roundId) + " status=" + string(_status) + " attempts=" + string(pending.attempts) + " delayMs=" + string(retryMs));
     pending.retryAt = current_time + retryMs;
     call_later(retryMs / 1000 + 0.01, time_source_units_seconds, vs_tournament_wp_retry_result);
 }
@@ -1084,6 +1144,8 @@ function vs_tournament_wp_wait_poll_done(_ok, _data, _status)
     }
     var match = _data.match;
     if (string(struct_get_fallback(match, "code", "")) != string(st.code)) return;
+    if (is_struct(st.match) && struct_get_fallback(match, "sequence", 0) < struct_get_fallback(st.match, "sequence", 0)) return;
+    vs_tournament_wp_options_apply(match);
     vs_lobby_log("tournament waiting poll status=" + string(struct_get_fallback(match, "status", "unknown")));
     if (string(struct_get_fallback(match, "status", "")) == "waiting_for_players"
         && string(struct_get_fallback(st, "waitRoundId", "")) != "")

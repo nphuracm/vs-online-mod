@@ -90,7 +90,7 @@ function vs_tournament_wp_draw()
     // A blind round hides its chart until it starts: the server never sent the
     // identity, and the overlay must not invent one.
     var blind = is_struct(round) && struct_get_fallback(round, "blind", false)
-        && struct_get_fallback(round, "startedAtMs", 0) == 0;
+        && struct_get_fallback(round, "completedAtMs", 0) == 0;
     var live = vs_live_session();
     var preparing = is_struct(round) && live != undefined && live.origin == "tournament"
         && live.phase == "staging"

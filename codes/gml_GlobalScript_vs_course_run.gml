@@ -57,13 +57,14 @@ function vs_course_stage()
 
 function vs_course_path_hash(_pin, _path)
 {
-    return _path != "" && vs_stock_file_sha1(_path) == _pin.sha1;
+    return _path != "" && vs_stock_file_sha256(_path) == _pin.sha256;
 }
 
 function vs_course_reset()
 {
     var run = vs_course_run();
     if (run == undefined) return;
+    if (!run.terminal && run.attempt != undefined) vs_evidence_course_ready(run.attempt, true);
     global.course_mode = false;
     global.current_course = undefined;
     global.current_course_index = 0;
@@ -110,6 +111,7 @@ function vs_course_start(_course, _prepared, _attempt = undefined)
     if (!variable_global_exists("vs_course_room") || array_length(_prepared) == 0 ||
         array_length(_prepared) != array_length(_course.stages) || global.multiplayerLobby)
         return false;
+    if (_attempt != undefined) vs_online_score_log("Course: start attempt=" + string(_attempt.id) + " stages=" + string(array_length(_prepared)));
     vs_csm_play_log("course start gauge=" + vs_live_gauge_name(global.decrypt_mode)
         + " courseHealth=" + vs_live_course_health_label());
     global.vs_course_session = {
@@ -137,6 +139,7 @@ function vs_course_launch_stage()
 {
     var run = vs_course_run();
     var stage = run.prepared[run.ordinal];
+    vs_online_score_log("Course: launch stage=" + string(run.ordinal + 1));
     var pin = stage.pin;
     var row = stage.community ? vs_course_community_row(pin.cid) : vs_course_stock_row(pin.cid);
     var path = stage.community ? vs_online_song_load_dir(row) : vs_csm_official_vsb_path(pin.cid, pin.difficulty);
@@ -193,7 +196,7 @@ function vs_course_verify_stage(_stage)
     if (struct_get_fallback(_stage.pin, "localChart", false))
     {
         var path = vs_course_local_chart_file(_stage);
-        return path != "" && path == _stage.chartFile && vs_stock_file_sha1(path) == _stage.chartHash;
+        return path != "" && path == _stage.chartFile && vs_stock_file_sha256(path) == _stage.chartHash;
     }
     return _stage.community ? vs_local_manifest_matches(_stage.path, _stage.pin.files) : vs_course_path_hash(_stage.pin, _stage.path);
 }
@@ -211,7 +214,12 @@ function vs_course_stage_loaded(_n)
     var expected = struct_get_fallback(vs_course_stage().pin, "expected", _n);
     if (_n <= 0 || _n > 50000 || _n != floor(_n) || _n != expected)
     {
-        vs_course_return("Invalid chart judgment count");
+        var pin = vs_course_stage().pin;
+        vs_csm_play_log("course judgment mismatch stage=" + string(run.ordinal + 1)
+            + " chart=" + pin.cid + " diff=" + pin.difficulty
+            + " loaded=" + string(_n) + " expected=" + string(expected));
+        vs_course_return("Stage " + string(run.ordinal + 1) + ": loaded " + string(_n)
+            + " judgments, expected " + string(expected));
         return false;
     }
     run.current.expected = _n;
@@ -266,9 +274,21 @@ function vs_course_finish_stage()
         vs_course_return("Run aborted: chart judgments did not match");
         return false;
     }
+    if (run.attempt != undefined) {
+        var _integrity = vs_integrity_current();
+        if (!is_struct(_integrity) || _integrity.manifest.digest != run.prepared[run.ordinal].pin.gameplayDigest)
+        {
+            vs_online_score_log("Course: integrity rejected attempt=" + string(run.attempt.id) + " stage=" + string(run.ordinal + 1) + " missing=" + string(!is_struct(_integrity)));
+            vs_course_return("Invalid resources or Gimmick Offset");
+            return false;
+        }
+        stage.gameplayDigest = _integrity.manifest.digest;
+        stage.gimmickOffsetMs = _integrity.offset;
+    }
     stage.points = 10000 * stage.weight / stage.expected;
     stage.hp = run.hp;
     array_push(run.records, stage);
+    vs_online_score_log("Course: recorded stage=" + string(run.ordinal + 1) + " judgments=" + string(stage.count));
     run.total += stage.points;
     if (run.failure > 0 || run.ordinal + 1 == array_length(run.prepared))
     {
@@ -278,6 +298,7 @@ function vs_course_finish_stage()
         if (run.attempt != undefined)
         {
             run.submission = vs_course_queue_result(run) ? "Submission pending" : "Could not save the result locally";
+            vs_online_score_log("Course: outbox attempt=" + string(run.attempt.id) + " " + run.submission);
             return true;
         }
         var key = run.course.revisionId;

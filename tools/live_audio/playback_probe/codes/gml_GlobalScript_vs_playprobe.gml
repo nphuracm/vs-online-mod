@@ -6,7 +6,7 @@ function vs_playprobe_begin(_notes, _lastNoteMs)
         chart: global.ch_load, difficulty: global.df_load,
         source: live == undefined ? "disk" : live.origin,
         revision: live == undefined ? "" : live.revision,
-        sha1: live == undefined ? "" : live.sha,
+        sha256: live == undefined ? "" : live.sha,
         audio: vs_live_use_gamemaker_audio() ? "GameMaker" : "Custom",
         notes: _notes, lastNoteMs: _lastNoteMs, openingBpm: vs_live_gameplay_bpm(),
         durationMs: 1000 * vs_live_run_duration(global.loadaudio),

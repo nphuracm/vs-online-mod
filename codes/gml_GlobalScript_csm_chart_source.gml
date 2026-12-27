@@ -201,10 +201,10 @@ function CsmDiskChartSource(_root) constructor
         return bytes;
     };
 
-    static sha1 = function(_name)
+    static sha256 = function(_name)
     {
         var path = full_path(_name);
-        return path != undefined && file_exists(path) ? string_lower(sha1_file(path)) : "";
+        return path != undefined && file_exists(path) ? string_lower(vs_integrity_file(path)) : "";
     };
 
     static load_sprite = function(_name, _frames, _removeback, _smooth, _x, _y)
@@ -309,7 +309,7 @@ function CsmMemoryChartSource(_sprite_loader = undefined) constructor
         return node == undefined ? -1 : node.size;
     };
 
-    static sha1 = function(_name)
+    static sha256 = function(_name)
     {
         var node = entry(_name);
         return node == undefined ? "" : node.digest;

@@ -6,6 +6,7 @@ global.vml_mods.vs_online_mod.replay_api = replay_api_version();
 replay_settings_ensure();
 replay_settings_load();
 replay_format_ensure();
+replay_writer_init();
 
 if (!variable_global_exists("replay_room")) global.replay_room = room_add();
 room_set_width(global.replay_room, 320);

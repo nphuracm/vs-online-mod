@@ -12,7 +12,12 @@ function replay_play_start(_r, _policy) {
     global.replay_lanes = 0;
     global.replay_subject = undefined;
     global.replay_report = undefined;
+    global.replay_results_pending = undefined;
     global.replay_run = {
+        file_playback: struct_exists(_r, "source_filename"), fatal: false,
+        fingerprint: replay_chart_fingerprint(),
+        audit_path: "", audit_failed: false, pending: [], discrepancies: 0,
+        pause_start_us: -1, pause_count: 0, pause_total_us: 0,
         cursor: 0, judged: 0, decision: 0, clock_us: 0, speed: 1,
         waiting: false, restart: false, failed: false, finished: false, error: undefined,
         catchup_us: min(_policy.start_us, _r.at(_r.frames - 1, 0)), resume_us: _policy.resume_us
@@ -20,13 +25,19 @@ function replay_play_start(_r, _policy) {
     var _m = _r.meta;
     var _j = _m.settings.judge;
     var _g = replay_gauge_resolve(_m);
-    if (!is_struct(global.replay_context_saved) || _m.chart_fingerprint != replay_chart_fingerprint()
-        || _m.song.note_count != global.notecount || (_g.model != "none") != instance_exists(o_challengegauge)) {
-        replay_diverge("gameplay context", _m.chart_fingerprint, replay_chart_fingerprint());
-        return;
-    }
+    var _s = global.replay_run;
+    if (!is_struct(global.replay_context_saved))
+        replay_diverge("saved context", true, false, true);
+    if (_m.chart_fingerprint != _s.fingerprint)
+        replay_diverge("chart fingerprint", _m.chart_fingerprint, _s.fingerprint, true);
+    if (_m.song.note_count != global.notecount)
+        replay_diverge("note count", _m.song.note_count, global.notecount, true);
+    var _has_gauge = instance_exists(o_challengegauge);
+    if ((_g.model != "none") != _has_gauge)
+        replay_diverge("gauge active", _g.model != "none", _has_gauge, true);
+    if (!_s.file_playback && is_struct(_s.error)) return;
     for (var _i = 0; _i < 7; _i++) {
-        if (_m.mapping[_i] != cc.lanes[_i].input) replay_diverge("lane mapping", _m.mapping[_i], cc.lanes[_i].input);
+        if (_m.mapping[_i] != cc.lanes[_i].input) replay_diverge("lane mapping", [_i, _m.mapping[_i]], [_i, cc.lanes[_i].input]);
     }
     for (var _k = 0; _k < 5; _k++) cc.timings[_k] = _j.timings[_k];
     replay_gauge_start(_g);
@@ -40,7 +51,7 @@ function replay_restart() {
     if (replay_play_active()) {
         global.replay_run.restart = true;
         replay_arm_playback(global.replay_play_replay, global.replay_api_playback_policy);
-        global.op_timing_offset = global.replay_play_replay.meta.settings.timing_offset;
+        replay_apply_offsets(global.replay_play_replay.meta);
     } else {
         global.replay_restart_pending = true;
     }
@@ -52,6 +63,7 @@ function replay_play_stop(_restart = false) {
     if (!is_struct(global.replay_report)) {
         global.replay_report = {status: "interrupted", frame: _s.cursor, error: _s.error};
     }
+    if (global.replay_report.status == "interrupted") replay_audit_end(_s, _restart);
     global.replay_executing = false;
     global.replay_silent = false;
     global.replay_play_replay = undefined;
@@ -77,10 +89,17 @@ function replay_play_finish() {
     }
     var _status = is_struct(_s.error) ? "diverged" : "consistent";
     global.replay_report = {status: _status, frame: _s.cursor, error: _s.error, result: _actual, recorded: _expected};
-    replay_toast("Replay " + _status + " at frame " + string(_s.cursor));
+    if (!_s.file_playback) replay_toast("Replay " + _status + " at frame " + string(_s.cursor));
     show_debug_message("Replay report: " + json_stringify(global.replay_report));
     audio_stop_sound(global.loadaudio);
-    room_goto(global.room_after_song.clear);
+    if (_s.file_playback) {
+        replay_audit_end(_s, false);
+        global.replay_results_pending = replay_results_snapshot(_r, _s);
+        // cc's song-end branch owns the transition, including the skip preference.
+        can_pause = false;
+        global.actually_skip_results = false;
+        global.results_room = scene_results_2023;
+    } else room_goto(global.room_after_song.clear);
 }
 
 /// Runs in cc. The normal dispatch is gated; nested dispatch keeps each event's self.
@@ -108,10 +127,17 @@ function replay_execute(_r, _s) {
     event_perform(ev_step, ev_step_end);
     with (o_challengegauge) event_perform(ev_step, ev_step_end);
     global.replay_executing = false;
-    if (_s.judged < array_length(_r.ledger) && _r.ledger[_s.judged][0] <= _i)
+    // Retire only overdue entries. Future frames must keep their original observations.
+    while (_s.judged < array_length(_r.ledger) && _r.ledger[_s.judged][0] <= _i) {
         replay_diverge("missing judgement", _r.ledger[_s.judged], undefined);
-    if (_s.decision < array_length(_r.decisions) && _r.decisions[_s.decision][0] <= _i)
+        if (!_s.file_playback) break;
+        _s.judged++;
+    }
+    while (_s.decision < array_length(_r.decisions) && _r.decisions[_s.decision][0] <= _i) {
         replay_diverge("unused decision", _r.decisions[_s.decision], undefined);
+        if (!_s.file_playback) break;
+        _s.decision++;
+    }
     _s.cursor++;
 }
 
@@ -149,7 +175,7 @@ function replay_schedule(_delta) {
         _s.waiting = true;
     }
     var _budget = 512;
-    while (_s.cursor < _r.frames && _budget > 0 && !is_struct(_s.error)) {
+    while (_s.cursor < _r.frames && _budget > 0 && (_s.file_playback || !is_struct(_s.error))) {
         var _us = _r.at(_s.cursor, 0);
         if (_us > _s.clock_us) break;
         global.replay_silent = _us < _s.catchup_us || _us + 100000 < _s.clock_us;
@@ -157,12 +183,31 @@ function replay_schedule(_delta) {
             replay_execute(_r, _s);
         } catch (_err) {
             global.replay_executing = false;
+            _s.fatal = true;
             replay_diverge("execution error", undefined, string(_err));
+            break;
+        }
+        // Count recorded edges, even when one draw spans a complete pause.
+        var _paused = (_r.at(_s.cursor - 1, 7) & 1) != 0;
+        if (_paused && _s.pause_start_us < 0) {
+            _s.pause_start_us = _us;
+            _s.pause_count++;
+        } else if (!_paused && _s.pause_start_us >= 0) {
+            _s.pause_total_us += _us - _s.pause_start_us;
+            _s.pause_start_us = -1;
         }
         _budget--;
     }
     global.replay_silent = false;
-    if (is_struct(_s.error) || (_r.sealed && _s.cursor == _r.frames)) {
+    if (_s.fatal && _s.file_playback) {
+        _s.finished = true;
+        global.replay_report = {status: "interrupted", frame: _s.cursor, error: _s.error};
+        replay_toast("Replay stopped: execution error at frame " + string(_s.cursor));
+        audio_stop_sound(global.loadaudio);
+        room_goto(global.room_after_song.quit);
+        return;
+    }
+    if ((!_s.file_playback && is_struct(_s.error)) || (_r.sealed && _s.cursor == _r.frames)) {
         replay_play_finish();
         return;
     }
@@ -170,6 +215,153 @@ function replay_schedule(_delta) {
     delta_ms = _delta / 1000;
     delta_s = delta_ms / 1000;
     currentbeataccurate = array_length(bpmlist) == 0 ? cpos / bps : BeatFromBPMListAndTime(bpmlist, cpos, chartoffset);
-    var _pause = _s.cursor > 0 && (_r.at(_s.cursor - 1, 7) & 1) != 0;
-    replay_present_audio(_s.waiting || _pause || _budget == 0, song_speed * _s.speed);
+    replay_present_audio(_s.waiting || _s.pause_start_us >= 0 || _budget == 0, song_speed * _s.speed);
+}
+
+/// Detach the recorded outcome before cc and Download Play release the run.
+function replay_results_snapshot(_r, _s) {
+    var _m = _r.meta;
+    var _pause_us = _s.pause_total_us;
+    if (_s.pause_start_us >= 0) _pause_us += _r.at(_r.frames - 1, 0) - _s.pause_start_us;
+    var _early = [0, 0, 0, 0];
+    var _timing = new RunningStandardDeviation();
+    for (var _i = 0; _i < array_length(_r.ledger); _i++) {
+        var _h = _r.ledger[_i];
+        if (_h[7] >= 1 && _h[7] <= 3 && _h[8]) _early[_h[7]]++;
+        // Only tap and bumper heads have a meaningful hit offset.
+        if (_h[4] == 0 && (_h[3] == 0 || _h[3] == 7) && _h[7] != 4) _timing.push(_h[6]);
+    }
+    return {
+        pause_count: _s.pause_count, pause_us: _pause_us,
+        song: _m.song, player: _m.player, result: _m.result, early: _early, timing: _timing,
+        gauge_name: _s.gauge.name, gauge_active: _s.gauge.model != "none",
+        gauge_max: _s.gauge.max_hp / (_s.course ? 100 : 1), rate: _m.settings.rate,
+        diverged: is_struct(_s.error), audit_failed: _s.audit_failed,
+        difficulty: global.songdifficulty, cover: global.loadjacket,
+        destination: _m.result.completed ? global.room_after_song.clear : global.room_after_song.fail
+    };
+}
+
+/// Called in o_2023results before any stock record, unlock, reward or upload code.
+function replay_results_create(_lead) {
+    var _v = replay_view;
+    var _r = _v.result;
+    enabled = true;
+    showing_song_results = true;
+    song_name = _v.song.title;
+    artist = string(struct_get_fallback(_v.song, "artist", ""));
+    jacket = sprite_exists(_v.cover) ? _v.cover : song_generic;
+    diff_name = _v.song.difficulty;
+    diff_value = _v.difficulty;
+    acc_score = _r.acc_score;
+    displayed_acc_score = acc_score / 2;
+    gnum = min(12, get_score_grade(acc_score));
+    ex_score = _r.ex_score;
+    ex_grade = get_ex_grade_string(ex_score / max(1, _r.max_ex_score));
+    max_combo = _r.max_combo;
+    count_acrit = _r.acrit;
+    count_miss = _r.miss;
+    count_early_crit = _v.early[1];
+    count_early_great = _v.early[2];
+    count_early_good = _v.early[3];
+    count_late_crit = _r.crit - count_early_crit;
+    count_late_great = _r.great - count_early_great;
+    count_late_good = _r.good - count_early_good;
+    gauge_name = _v.gauge_name;
+    gauge_gauge = _v.gauge_active && _r.gauge >= 0;
+    gauge_max_hp = _v.gauge_max;
+    gauge_hp = clamp(_r.gauge, 0, gauge_max_hp);
+    TweenFire(self, EaseOutQuint, 0, true, 0, _lead, "displayed_acc_score>", acc_score);
+    instance_create_depth(112, 49, -999, obj_resultsJudges);
+    instance_create_depth(227, 128, 1, o_2023res_scorewindow);
+    instance_create_depth(4, 4, 1, o_2023res_playerwindow);
+    instance_create_depth(4, 49, 1, o_2023res_songwindow);
+    instance_create_depth(112, 128, 1, o_2023res_advancedwindow);
+    instance_create_depth(227, 49, 1, o_2023res_earningwindow);
+}
+
+function replay_results_step() {
+    if (enabled && (input_check_pressed(4) || input_check_pressed(5))) {
+        enabled = false;
+        call_cancel(music_callback);
+        audio_stop_all();
+        room_goto(replay_view.destination);
+    }
+}
+
+function replay_results_player(_v) {
+    var _p = _v.player;
+    var _title = undefined;
+    var _label = struct_get_fallback(_p, "title_text", "");
+    if (struct_exists(_p, "title_id")) {
+        _title = variable_struct_get(global.profile_titles_map, _p.title_id);
+    } else if (variable_global_exists("user_titles") && is_array(global.user_titles)
+        && replay_uint(struct_get_fallback(_p, "title", -1), array_length(global.user_titles) - 1)) {
+        _label = global.user_titles[_p.title];
+    }
+    draw_set_default();
+    draw_set_font(global.default_font);
+    draw_set_halign(fa_center);
+    draw_sprite(is_struct(_title) ? _title.sprite : title_basic, 0, x + 72, y + 3);
+    var _rated = struct_exists(_p, "rating") && _p.rating >= 0 && _p.rating < 99000;
+    if (_rated) {
+        var _rating = get_rating_class_info(_p.rating);
+        draw_sprite_stretched(sp_rate1225_star, _rating.font_number * 6 + 5, x + 265, y + 2, 45, 13);
+    }
+    if (struct_exists(_p, "class_index") && _p.class_index < sprite_get_number(sp_classes))
+        draw_sprite(sp_classes, _p.class_index, x + 218, y);
+    draw_self();
+    if (!is_struct(_title) || _title.draw_name)
+        draw_profile_title_name(x + 145, y + 9, truncate_string(_label, 140));
+    draw_set_font(global.default_font);
+    draw_set_halign(fa_center);
+    draw_text_o(x + 36, y + 5, truncate_string(_p.name == "" ? "Unknown" : _p.name, 68));
+    draw_text_o(x + 156, y + 19, truncate_string(_v.song.title, 304));
+    draw_text_o(x + 156, y + 29, truncate_string(o_2023results.artist, 304));
+    if (_rated) {
+        draw_set_font(global.rate_fonts[_rating.font_number]);
+        draw_set_halign(fa_right);
+        draw_text_o(x + 310, y + 6, string_format(_p.rating / 1000, 2, 3));
+        draw_sprite(sp_rate1225_star, _rating.star_img, x + 267, y + 5);
+    } else {
+        draw_text_o(x + 287, y + 5, "--.---");
+    }
+    draw_set_default();
+}
+
+/// Keep the native frame and gauge. Stretch an undecorated strip of the
+/// earnings sprite across the baked-in heading, currency icons and divider.
+function replay_results_status(_v) {
+    draw_sprite_part_ext(sprite_index, 0, 5, 1, 1, 35, x + 3, y + 1, 83, 1, c_white, 1);
+    draw_set_halign(fa_center);
+    draw_text_outlined(x + 44, y + 6, "REPLAY", c_white, #FF6A00);
+    if (instance_exists(o_2023res_advancedwindow) && o_2023res_advancedwindow.show_advanced) {
+        draw_set_color(c_white);
+        draw_text_o(x + 44, y + 15, "Pauses: " + string(_v.pause_count));
+        draw_text_o(x + 44, y + 26, string_format(_v.pause_us / 1000000, 1, 2) + "s");
+    } else {
+        draw_set_color(_v.diverged ? #FF6060 : #7FFF8E);
+        draw_text_o(x + 44, y + 15, _v.diverged ? "DIVERGED" : "CONSISTENT");
+        draw_set_color(c_white);
+        draw_text_o(x + 44, y + 26, _v.audit_failed ? "Log failed" : "Rate  " + string(_v.rate) + "x");
+    }
+    draw_set_default();
+}
+
+function replay_results_extra(_v) {
+    draw_set_default();
+    draw_self();
+    draw_set_font(global.default_font);
+    var _t = _v.timing;
+    var _labels = ["Early", "Late", "Hit mean", "Hit SD"];
+    var _values = [string(_v.result.early), string(_v.result.late),
+        _t.mean.count ? string_format(_t.mean.value, 1, 2) + "ms" : "-",
+        _t.mean.count ? string_format(_t.value, 1, 2) + "ms" : "-"];
+    for (var _i = 0; _i < 4; _i++) {
+        draw_set_halign(fa_left);
+        draw_text_o(x + 5, y + 5 + 10 * _i, _labels[_i]);
+        draw_set_halign(fa_right);
+        draw_text_o(x + 107, y + 5 + 10 * _i, _values[_i]);
+    }
+    draw_set_default();
 }

@@ -7,6 +7,8 @@ bar_h = 12;
 border_w = 1;
 menu_w = is_spectate ? 156 : 114;
 
+collapsed = false;
+hover_fold = false;
 dragging = false;
 drag_dx = 0;
 drag_dy = 0;
@@ -96,7 +98,7 @@ layout = function() {
     }
 
     var _result = {
-        win_h: _cy - _top,
+        win_h: collapsed ? bar_h : _cy - _top,
         right: _right,
         title_text: _title_text,
         title_y: _title_y,

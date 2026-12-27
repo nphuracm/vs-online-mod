@@ -55,7 +55,7 @@ func TestIndependentVerification(t *testing.T) {
 		"acc_score": 1010000.0, "ex_score": 3.0, "max_ex_score": 3.0,
 	}
 	meta := Fields{
-		"game": "6.2.2.2", "ruleset": "vivid/6.2.2.2/vanilla/2",
+		"core": 2.0, "game": "6.2.2.2", "ruleset": "vivid/6.2.2.2/vanilla/2",
 		"sha256": Fields{"chart": c.SHA256}, "chart_fingerprint": c.Fingerprint,
 		"song": Fields{"note_count": 1.0}, "result": result,
 		"mapping": []any{0.0, 1.0, 2.0, 3.0, 0.0, 1.0, 2.0},
@@ -69,14 +69,28 @@ func TestIndependentVerification(t *testing.T) {
 	if err := Verify(r, c); err != nil {
 		t.Fatal(err)
 	}
-	meta["core"] = 3.0
-	meta["ruleset"] = "vivid/6.2.2.2/vanilla/3"
+	meta["core"] = 4.0
+	meta["ruleset"] = "vivid/6.2.2.2/vanilla/4"
 	delete(meta.Child("settings").Child("judge"), "gauge_active")
 	g := Fields{"version": 1.0, "model": "none"}
 	meta.Child("settings")["gauge"] = g
 	if err := Verify(r, c); err != nil {
 		t.Fatal(err)
 	}
+	meta["game"] = "diagnostic only"
+	for _, ruleset := range []string{"vivid/6.2.2.2 [F3D3B703]\n/vanilla/4", "vivid/vanilla/4"} {
+		meta["ruleset"] = ruleset
+		if err := Verify(r, c); err != nil {
+			t.Fatalf("%q: %v", ruleset, err)
+		}
+	}
+	for _, ruleset := range []string{"vivid/bugfix/4", "vivid/old/vanilla/2", "other/vanilla/4", "vivid/4", "vivid/a/b/vanilla/4"} {
+		meta["ruleset"] = ruleset
+		if err := Verify(r, c); err != ErrUnsupported {
+			t.Fatalf("expected unsupported ruleset for %q, got %v", ruleset, err)
+		}
+	}
+	meta["ruleset"] = "vivid/vanilla/4"
 	g["model"] = "hexima"
 	r.Frames[0].Phases = 4321
 	if err := Verify(r, c); err != ErrUnsupported {

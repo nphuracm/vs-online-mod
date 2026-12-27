@@ -408,8 +408,14 @@ function vs_media_jacket(_id)
     if (_id == undefined || _id == "") return -1;
     if (variable_struct_exists(global.vs_jk_spr, _id))
     {
+        var spr = variable_struct_get(global.vs_jk_spr, _id);
+        if (!sprite_exists(spr))
+        {
+            vs_media_drop_jacket(_id);
+            return -1;
+        }
         vs_media_order_touch(global.vs_jk_order, _id);
-        return variable_struct_get(global.vs_jk_spr, _id);
+        return spr;
     }
     return -1;
 }

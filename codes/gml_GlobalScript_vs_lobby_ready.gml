@@ -75,6 +75,7 @@ function vs_lobby_receive_queue(_queue, _new_track)
     var sent = false;
     if (_new_track || st.key != key)
     {
+        vs_lobby_log("queue change: resetting readiness newTrack=" + string(_new_track) + " empty=" + string(entry == undefined));
         st.key = key;
         st.slot = entry == undefined ? -1 : vs_stock_wp_default_slot(entry);
         vs_lobby_dl_cancel();

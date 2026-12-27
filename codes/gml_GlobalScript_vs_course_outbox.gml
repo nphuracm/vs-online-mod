@@ -25,8 +25,13 @@ function vs_course_queue_result(_run)
         var pin = _run.prepared[i].pin;
         var stage = _run.records[i];
         var stream = vs_course_trace_string(stage.events);
-        if (string_length(stream) != stage.count) return false;
-        array_push(traces, { ordinal: i + 1, chartId: pin.chartId, slot: pin.slot, sha1: pin.sha1,
+        if (string_length(stream) != stage.count)
+        {
+            vs_online_score_log("Course: trace length mismatch attempt=" + string(attempt.id) + " stage=" + string(i + 1));
+            return false;
+        }
+        array_push(traces, { ordinal: i + 1, chartId: pin.chartId, slot: pin.slot, sha256: pin.sha256,
+            gameplayDigest: stage.gameplayDigest, gimmickOffsetMs: stage.gimmickOffsetMs,
             liveRevision: pin.liveRevision, length: stage.count, judgments: stream });
     }
     var dir = "vsol-course-outbox/";
@@ -37,7 +42,11 @@ function vs_course_queue_result(_run)
         expiresLocal: attempt.expiresLocal, body: json_stringify({ stages: traces }) });
     var temporary = path + ".tmp";
     var fw = file_text_open_write(temporary);
-    if (fw < 0) return false;
+    if (fw < 0)
+    {
+        vs_online_score_log("Course: outbox write open failed attempt=" + string(attempt.id));
+        return false;
+    }
     file_text_write_string(fw, data);
     file_text_close(fw);
     file_rename(temporary, path);
@@ -83,6 +92,7 @@ function vs_course_outbox_tick()
         item.path = path;
         if (date_current_datetime() >= item.expiresLocal)
         {
+            vs_online_score_log("Course: expired attempt=" + string(item.id));
             vs_course_outbox_end(item, "Course attempt expired", undefined);
             continue;
         }
@@ -94,6 +104,7 @@ function vs_course_outbox_tick()
         }
         state.busy = true;
         var endpoint = "/api/v1/course-attempts/" + vs_online_url_encode(item.id) + "/result";
+        vs_online_score_log("Course: submitting attempt=" + string(item.id));
         vs_course_request(server, endpoint, "PUT", item.body, method(item, vs_course_outbox_done));
         return;
     }
@@ -107,6 +118,8 @@ function vs_course_outbox_done(_ok, _reply, _status)
     var points = is_struct(result) ? struct_get_fallback(result, "score", undefined) : undefined;
     if (_ok && vs_course_is_number(points))
     {
+        vs_online_score_log("Course: accepted attempt=" + string(self.id));
+        vs_evidence_course_ready(self);
         vs_course_outbox_end(self, "Accepted: " + string(points), points);
         return;
     }
@@ -114,14 +127,17 @@ function vs_course_outbox_done(_ok, _reply, _status)
     {
         var previous = struct_get_fallback(state.backoff, self.path, undefined);
         var delay = previous == undefined ? 5000 : min(previous.delay * 2, 120000);
+        vs_online_score_log("Course: retry attempt=" + string(self.id) + " status=" + string(_status) + " delayMs=" + string(delay));
         variable_struct_set(state.backoff, self.path, { delay: delay, at: current_time + delay });
         return;
     }
+    vs_online_score_log("Course: rejected attempt=" + string(self.id) + " status=" + string(_status));
     vs_course_outbox_end(self, struct_get_fallback(_reply, "message", "Course result rejected (" + string(_status) + ")"), undefined);
 }
 
 function vs_course_outbox_end(_item, _message, _accepted)
 {
+    if (_accepted == undefined) vs_evidence_course_ready(_item, true);
     file_delete(_item.path);
     var state = vs_course_outbox_state();
     variable_struct_remove(state.backoff, _item.path);
@@ -153,7 +169,7 @@ function vs_course_restart_ranked(_run)
     global.paused = true;
     var job = { old: _run, server: _run.attempt.server, player: _run.attempt.player };
     var path = vs_courses_revision_path(_run.course.id, _run.course.revisionId);
-    vs_course_post_attempt(job.server, path, vs_courses_build(), method(job, vs_course_restart_done));
+    vs_course_post_attempt(job.server, path, method(job, vs_course_restart_done));
 }
 
 function vs_course_restart_done(_ok, _data, _status)

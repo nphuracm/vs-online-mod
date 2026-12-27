@@ -329,7 +329,7 @@ function vs_online_device_page_url(_userCode)
     return page;
 }
 
-// sha1 hex prefix as a non-negative real. string_hash is not a GML builtin
+// sha256 hex prefix as a non-negative real. string_hash is not a GML builtin
 // (vsml compiles it as an instance variable).
 function vs_online_str_hash(_s)
 {
@@ -1142,7 +1142,7 @@ function vs_online_error_setup(_on_retry)
         "Retry, or switch back to Steam.";
 }
 
-function vs_online_show_score_error(_why)
+function vs_online_show_score_error(_why, _retryAllowed = true)
 {
     if (instance_exists(vs_online_error))
     {
@@ -1154,12 +1154,12 @@ function vs_online_show_score_error(_why)
         vs_online_error_bind();
         kind = "score";
         title = "Score Upload Failed";
-        buttons = ["取消", "重试"];
+        buttons = _retryAllowed ? ["取消", "重试"] : ["OK"];
         on_retry = undefined;
         retrying = false;
-        selected = 1;
+        selected = _retryAllowed ? 1 : 0;
         server_url = vs_online_server_url();
-        message = string(_why) + "\n取消 = stay on results.\n重试 = retry upload.";
+        message = !_retryAllowed ? string(_why) : string(_why) + "\n取消 = stay on results.\n重试 = retry upload.";
     }
 }
 
@@ -1169,7 +1169,7 @@ function vs_online_score_retry_upload()
     var u = global.vs_score_up;
     if (!variable_struct_exists(u, "chartId") || string(u.chartId) == "") return;
     vs_online_score_log("retry upload chart=" + string(u.chartId) + " pts=" + string(u.pts));
-    vs_online_upload_score(u.chartId, u.difficulty, u.sha1, u.pts, "");
+    vs_evidence_submit(u);
 }
 
 function vs_online_diff_index(_diff)

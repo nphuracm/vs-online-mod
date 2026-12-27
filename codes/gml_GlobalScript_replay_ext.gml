@@ -22,11 +22,14 @@ function replay_ext_ensure() {
 /// 把 global.replay_hash_data_win 置 false 可以完全不采集（返回空字符串）。
 function replay_sha256_data_win() {
     replay_ext_ensure();
-    if (!global.replay_ext_ready || !global.replay_hash_data_win) {
+    if (!global.replay_hash_data_win) {
         return "";
     }
     if (global.replay_sha256_data_win_cache == "") {
-        global.replay_sha256_data_win_cache = external_call(global.replay_ext_sha256_data_win);
+        if (variable_global_exists("replay_writer") && is_struct(global.replay_writer))
+            global.replay_sha256_data_win_cache = external_call(global.replay_writer.digest);
+        else if (global.replay_ext_ready)
+            global.replay_sha256_data_win_cache = external_call(global.replay_ext_sha256_data_win);
     }
     return global.replay_sha256_data_win_cache;
 }

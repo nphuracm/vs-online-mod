@@ -69,6 +69,7 @@ function replay_capture_commit() {
     _r.append(_us, _ms, _ms - _offset * _rate, _rate, _offset, global.replay_slots, global.replay_lanes, _flags, _order);
     if (instance_exists(o_challengegauge)) global.replay_last_hp = o_challengegauge.gauge;
     if (global.replay_capture_failed) _r.failure_snapshot = replay_result("failed", _r.frames);
+    replay_writer_frame(_r);
     replay_progress(_r);
 }
 
@@ -90,17 +91,30 @@ function replay_input_held_slot(_s) {
     return (global.replay_slots & (1 << _s)) != 0;
 }
 
+function vs_replay_capture_allowed() {
+    var _live = vs_live_room_run();
+    if (is_struct(_live) && (_live.origin == "blind" || !struct_get_fallback(_live, "allow_replay", true))) return false;
+
+    // Attachments default to private. Opting in never overrides match policy.
+    var _link = vs_tournament_link();
+    if (is_struct(_link) && !struct_get_fallback(_link, "allow_replay", false)) return false;
+    if (!vs_tournament_wp_active()) return true;
+    var _match = vs_tournament_wp_state().match;
+    return is_struct(_match) && struct_get_fallback(_match, "replayStream", false)
+        && variable_global_exists("vs_tournament_wp_playing") && is_struct(global.vs_tournament_wp_playing);
+}
+
 /// 开始一次录制。自动播放和谱面编辑器预览不录制（global.replay_recording 保持 undefined）。
 function replay_begin_recording() {
+    replay_writer_release();
     global.replay_recording = undefined;
     global.replay_restart_pending = false;
     global.replay_phase_order = 0;
     global.replay_capture_failed = false;
     global.replay_heal_seen = false;
+    global.vs_evidence_capture = undefined;
 
-    var _live = vs_live_room_run();
-    if (vs_tournament_wp_active()
-        || (is_struct(_live) && (_live.origin == "blind" || _live.origin == "tournament"))) return;
+    if (!vs_replay_capture_allowed()) return;
     if (global.op_autoplay) {
         return;
     }
@@ -111,7 +125,6 @@ function replay_begin_recording() {
     var _replay = new Replay();
     var _meta = _replay.meta;
     _meta.game = string(global.version_number);
-    _meta.ruleset = replay_ruleset();
     _meta.environment = replay_environment();
     _meta.chart_fingerprint = replay_chart_fingerprint();
     for (var _i = 0; _i < 7; _i++) array_push(_meta.mapping, cc.lanes[_i].input);
@@ -131,12 +144,14 @@ function replay_begin_recording() {
     var _judge = _meta.settings.judge;
     _judge.has_context = true;
     _judge.blocking = replay_current_blocking();
+    _meta.ruleset = replay_ruleset(_judge.blocking, _meta.core);
     if (instance_exists(cc)) {
         for (var _ti = 0; _ti < 5; _ti++) {
             _judge.timings[_ti] = cc.timings[_ti];
         }
     }
     _meta.settings.gauge = replay_gauge_capture();
+    vs_evidence_begin(_replay);
     _meta.settings.challenge.soundscan_challenge = variable_global_exists("soundscan_challenge")
         && is_numeric(global.soundscan_challenge) ? global.soundscan_challenge : -1;
     _meta.settings.challenge.arcade_vice_level = variable_global_exists("soundscan_arcade_vice_level") ? global.soundscan_arcade_vice_level : 0;
@@ -147,10 +162,21 @@ function replay_begin_recording() {
     if (variable_global_exists("player_title")) {
         _meta.player.title = global.player_title;
     }
+    if (variable_global_exists("selected_title") && variable_global_exists("profile_titles_map")) {
+        var _title = variable_struct_get(global.profile_titles_map, global.selected_title);
+        if (is_struct(_title)) {
+            _meta.player.title_id = global.selected_title;
+            _meta.player.title_text = string(_title.name);
+        }
+    }
+    if (variable_global_exists("rscore")) _meta.player.rating = global.rscore;
+    if (variable_global_exists("highest_class")) _meta.player.class_index = global.highest_class;
     if (!replay_collect_chart(_meta)) {
         replay_toast("Replay unavailable: " + global.replay_last_error);
         return;
     }
+    _replay.private_match = vs_tournament_wp_active();
+    replay_writer_start(_replay);
     global.replay_recording = _replay;
     global.replay_start_us = get_timer();
     global.replay_last_flags = -1;
@@ -182,11 +208,20 @@ function replay_session_end(_finished) {
     if (!is_struct(_r)) return;
     global.replay_recording = undefined;
     var _reason = global.replay_capture_failed ? "failed" : (_finished ? "clear" : (global.replay_restart_pending ? "restart" : "aborted"));
+    var _run = vs_course_run();
+    if (_run != undefined && _run.failure == _run.ordinal + 1) _reason = "failed";
     if (global.replay_phase_order != 0) _reason = "interrupted";
     _r.meta.result = _reason == "failed" && struct_exists(_r, "failure_snapshot")
         ? _r.failure_snapshot : replay_result(_reason, _r.frames);
+    var _seal_start = get_timer();
     _r.meta.final_environment = replay_environment();
     _r.meta.sha256.data_win = replay_sha256_data_win();
     _r.sealed = true;
+    replay_writer_finish(_r);
+    var _prepared = get_timer();
     replay_publish(_r);
+    var _published = get_timer();
+    vs_evidence_seal(_r);
+    show_debug_message("Replay seal: frames=" + string(_r.frames) + " prepare_us=" + string(_prepared - _seal_start)
+        + " local_us=" + string(_published - _prepared) + " evidence_us=" + string(get_timer() - _published));
 }

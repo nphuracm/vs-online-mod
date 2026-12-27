@@ -94,7 +94,11 @@ VS Online 自带判定帧录制、回放、加密保存和播放速度控制。�
 
 课程模式按单曲录制，每首歌保留开局时的实际血量。回放支持 COURSE、Horizon、Apocalypse、HEXIMA 和 VS Online 自定义血条。回放不推进课程进度。
 
-正常打完或血条耗尽时，游戏自动把 VSR4 文件保存到存档目录的 `Replays/`。在主菜单选择 **Replay** 打开文件。在 **System Options → Replays** 设置加密。游戏不会自动上传回放。
+正常打完或血条耗尽时，游戏自动把 VSR6 文件保存到存档目录的 `Replays/`。在主菜单选择 **Replay** 打开文件。在 **System Options → Replays** 设置加密。本地加密只适用于存档。联网提交成绩时，客户端会另行上传可用的回放。回放缺失不影响成绩提交。
+
+**公开排行榜的回放默认公开。** 单曲回放包含游戏内昵称、设置、输入和判定记录。在线段位的每一关都有单独的回放。段位成绩提交成功后，客户端上传各关的回放。比赛房间的直播仅供组织者观看。比赛回放仅供组织者和对应选手下载。
+
+客户端按服务器和玩家分开保存 `vsol-evidence/` 中的待传文件。回到非游玩场景后，客户端自动重试临时失败的上传。服务器拒绝的回放保留为 `.rejected` 文件。
 
 普通 Download Play 回放优先使用谱面和修饰文件哈希都一致的本地副本。没有匹配副本时，选择 **DOWNLOAD & PLAY** 请求原版本。服务器仍需授权。回放文件不包含歌曲资源。
 
@@ -123,7 +127,7 @@ VSOL 保留的差异都是刻意的：双根扫描（存档区 + `program_direct
 - 浏览服务器曲库目录：`/api/v1/songs` 每页 100 首，`←/→` 或 `PgUp/PgDn` 翻页，显示总数。
 - **搜索**：`Tab` 进入搜索（输入任意关键字后 `Enter` 提交，走 `?q=`），`Esc/Tab` 退出。
 - **筛选**：`F` 循环 **全部 / 未下载 / 已下载 / 可更新** 四种过滤（“已下载”只算本 mod 记录的下载）。
-- **新旧检测**：选中谱自动做 sha1 差分；行前标记：
+- **新旧检测**：选中谱自动做 sha256 差分；行前标记：
   `.`=未下载，`D`=已下载（有记录），`U`=可更新，`L`=本地同名谱（无下载记录，**受保护不会被覆盖**）；
   `K` = 整页检查。无记录但内容与服务器一致的本地谱会被自动补记（兼容历史下载），内容不一致的会被保护。
 - **下载/更新**：`Enter` 下载/更新（只拉改动文件）；`G` = 整页批量更新所有「可更新」的谱（只动有记录的下载）。
@@ -187,7 +191,7 @@ VS Online 支持原版曲目、已安装的 CSM 曲目、普通与 Horizon 血�
 | M1 | 大厅 WebSocket（原生 `network_socket_wss` / `ws`） | ✅ |
 | M2 | REST 层 + 身份 + 凭据存储 + 成绩后缀隔离 + 排行榜/成就/好友 | ✅ |
 | M3 | 大厅（REST + WS 中继 + 完整 UI 打桩 + 随机匹配 Shift+Paste） | ✅ |
-| M4 | 谱面商店下载链路（REST + sha1 差分下载/更新）+ 头像 hash 回退 | ✅ |
+| M4 | 谱面商店下载链路（REST + sha256 差分下载/更新）+ 头像 hash 回退 | ✅ |
 | M5 | 首页 Chart Downloader 下载管理器（web 目录/搜索/筛选/新旧检测/整页批量更新 + Local 页签） | ✅ |
 | M6 | 账号/游客策略（设置页 状态/登录/退出；游客禁止在线功能只可玩本地谱；启动自动刷新 token + 自动检查本地谱更新）、移除旧 Web Charts 曲包 | ✅ |
 | M7 | 遗留收口：CSM 成绩上传、大厅进房同步、服务器 B40/Rating、黑名单、头像 URL、betterWP 吸收（Steam 全功能 / 自定义走服务器）、死代码清理 | ✅ |
@@ -196,7 +200,7 @@ REST 用 **`https://`**。大厅用原生 **`wss://`**（默认与 REST 同主�
 
 ## 安装（测试）
 
-请使用支持 `codepatches.final.json` 和 `ExpectedMatches` 的 VSML-Cross。若加载器不复制 `raw/`，请将 `raw/ReplayModDependcies.dll`、`raw/replay_vfs.dll` 和 `raw/csm_vfs_image.dll` 放入游戏安装目录。
+请使用支持 `codepatches.final.json` 和 `ExpectedMatches` 的 VSML-Cross。若加载器不复制 `raw/`，请将 `raw/ReplayModDependcies.dll`（v11，支持 VSR6 和资源校验）、`raw/replay_vfs.dll` 和 `raw/csm_vfs_image.dll` 放入游戏安装目录。
 
 1. 把本目录放入 `vsml/mods/` 下（路径 `vsml/mods/vs-online-mod/codepatches.json`）。升级时请移除旧版 mod 目录再复制。
 2. 若要用 Custom 引擎游玩自制谱，安装与游戏版本匹配、支持 CSM VFS 的 Reaver DLL。移除旧版 `Reaver-Engine` 插件目录（包含附加 GML 的版本）。如果不用 Reaver，请恢复游戏的原版原生扩展。

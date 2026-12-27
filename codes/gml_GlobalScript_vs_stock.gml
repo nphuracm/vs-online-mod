@@ -21,12 +21,12 @@ function vs_stock_row(_song)
 }
 
 // Use the same file opener as read_binary_chart, including the runner sandbox.
-function vs_stock_file_sha1(_path)
+function vs_stock_file_sha256(_path)
 {
     if (_path == "") return "";
     var buf = buffer_load(_path);
     if (buf < 0) return "";
-    var digest = string_lower(buffer_sha1(buf, 0, buffer_get_size(buf)));
+    var digest = string_lower(replay_hash_buffer(buf, buffer_get_size(buf)));
     buffer_delete(buf);
     return digest;
 }
@@ -43,7 +43,7 @@ function vs_stock_capture_play(_song, _cid, _diff, _path)
         vs_online_score_log("stock local only: chart or difficulty not in catalog " + cid + " " + string(_diff));
         return;
     }
-    var digest = vs_stock_file_sha1(_path);
+    var digest = vs_stock_file_sha256(_path);
     if (digest != hashes[slot])
     {
         vs_online_score_log("stock local only: file hash mismatch " + cid + " " + string(_diff)
@@ -64,7 +64,7 @@ function vs_stock_digest(_cid, _slot, _fresh)
     if (!_fresh && variable_struct_exists(global.vs_stock_hashes,key)) return variable_struct_get(global.vs_stock_hashes,key);
     var names = ["OPENING","MIDDLE","FINALE","ENCORE"];
     var p = vs_csm_official_vsb_path(_cid,names[_slot]);
-    var sha = vs_stock_file_sha1(p);
+    var sha = vs_stock_file_sha256(p);
     variable_struct_set(global.vs_stock_hashes,key,sha);
     return sha;
 }

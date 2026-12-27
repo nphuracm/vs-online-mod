@@ -150,7 +150,7 @@ function vs_tournament_extension()
 function vs_tournament_link_tick()
 {
     if (!variable_global_exists("vs_tournament_api"))
-        global.vs_tournament_api = {version: 5, draw_card: vs_tournament_wp_ui_draw_card, player_name: vs_online_player_name,
+        global.vs_tournament_api = {version: 6, draw_card: vs_tournament_wp_ui_draw_card, player_name: vs_online_player_name,
             log: vs_lobby_log, join: vs_tournament_link_join, detach: vs_tournament_link_detach,
             post: vs_online_post_json, ordinary: vs_lobby_join, player: vs_online_player_id,
             status: vs_tournament_wp_status, online: vs_online_is_account, interrupt: vs_tournament_link_interrupt};

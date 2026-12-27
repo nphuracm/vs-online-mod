@@ -1,14 +1,3 @@
-function vs_courses_build()
-{
-    var path = vs_csm_steam_root() + "ver";
-    if (!file_exists(path)) return "";
-    var f = file_text_open_read(path);
-    if (f < 0) return "";
-    var build = string_trim(file_text_read_string(f));
-    file_text_close(f);
-    return build;
-}
-
 function vs_course_request(_server, _path, _verb, _body, _done, _wanted = undefined)
 {
     // Snapshot credentials and origin together. The generic path queue resolves
@@ -400,14 +389,14 @@ function vs_courses_apply_revision(_data, _savedPage)
         {
             var names = struct_get_names(item.files);
             for (var j = 0; j < array_length(names); j++)
-                array_push(files, { name: names[j], sha1: variable_struct_get(item.files, names[j]) });
+                array_push(files, { name: names[j], sha256: variable_struct_get(item.files, names[j]) });
         }
         duration += item.durationMs;
         array_push(pins, { cid: item.chartSlug, chartId: item.chartId, songId: item.songId, slot: item.slot,
             difficulty: slots[item.slot], label: item.difficulty, display: item.difficultyDisplay, name: item.name,
-            sha1: item.sha1, liveRevision: struct_get_fallback(item, "liveRevision", ""),
+            sha256: item.sha256, gameplayDigest: item.gameplayDigest, liveRevision: struct_get_fallback(item, "liveRevision", ""),
             audioAsset: struct_get_fallback(item, "audioAsset", ""),
-            expected: item.judgmentCount, seconds: item.durationMs / 1000, builds: item.builds, files: files });
+            expected: item.judgmentCount, seconds: item.durationMs / 1000, files: files });
     }
     // Draft previews omit the course description. Fall back to the catalog
     // card, which carries it for both drafts and published courses.
@@ -417,6 +406,7 @@ function vs_courses_apply_revision(_data, _savedPage)
         description = struct_get_fallback(catalog[catalog_index], "description", "");
     course = { id: _data.course.id, revisionId: _data.revision.id, title: _data.course.title,
         author: struct_get_fallback(_data, "author", "VS Online"), gauge: _data.gauge,
+        canViewLeaderboard: struct_get_fallback(_data, "canViewLeaderboard", true),
         description: description, stages: pins, ranked: !struct_get_fallback(_data, "draft", false),
         available: _data.available && _data.revision.ruleset == 1 };
     var card = catalog[catalog_index];
@@ -436,7 +426,12 @@ function vs_courses_apply_revision(_data, _savedPage)
     vs_courses_reset_preflight();
     page = clamp(_savedPage, 0, vs_courses_page_count() - 1);
     vs_courses_save_selection();
-    if (course.ranked)
+    if (course.ranked && !vs_courses_has_board())
+    {
+        card.best = undefined;
+        card.bestKnown = false;
+    }
+    if (vs_courses_has_board())
     {
         var request = vs_courses_request_context();
         var path = vs_courses_revision_path(card.id, card.revisionId);
@@ -461,6 +456,14 @@ function vs_courses_on_board(_ok, _data, _status)
     with (target)
     {
         board = _ok && is_struct(_data) ? _data : { error: "Board unavailable" };
+        if (struct_get_fallback(board, "hidden", false))
+        {
+            course.canViewLeaderboard = false;
+            catalog[catalog_index].best = undefined;
+            catalog[catalog_index].bestKnown = false;
+            page = min(page, vs_courses_page_count() - 1);
+            return;
+        }
         if (is_array(struct_get_fallback(board, "items", undefined)) && vs_courses_signed_in())
         {
             var card = catalog[catalog_index];
@@ -483,7 +486,6 @@ function vs_courses_request_attempt()
     job.path = vs_courses_revision_path(course.id, course.revisionId);
     job.prepared = prepared;
     job.course = course;
-    job.build = installed_build;
     starting = true;
     if (vs_online_token_stale())
     {
@@ -506,18 +508,18 @@ function vs_courses_attempt_session_ready(_ok, _data, _status)
     }
 }
 
-function vs_course_post_attempt(_server, _path, _build, _done)
+function vs_course_post_attempt(_server, _path, _done)
 {
     // The API defaults optional flags to false. Omit them: GML can serialize
     // false as 0, which the server's JSON boolean fields reject.
-    var body = json_stringify({ protocol: 1, build: _build });
+    var body = json_stringify({ protocol: 1 });
     vs_course_request(_server, _path + "/attempts", "POST", body, _done);
 }
 
 function vs_courses_send_attempt(_job)
 {
     _job.ui.detail_status = "Opening ranked attempt...";
-    vs_course_post_attempt(_job.server, _job.path, _job.build, method(_job, vs_courses_on_attempt));
+    vs_course_post_attempt(_job.server, _job.path, method(_job, vs_courses_on_attempt));
 }
 
 function vs_courses_on_attempt(_ok, _data, _status)

@@ -10,10 +10,10 @@ function csm_vfs_image_calls()
     try
     {
         var version = external_define(dll, "csm_vfs_image_version", dll_cdecl, ty_real, 0);
-        if (external_call(version) == 1)
+        if (external_call(version) == 2)
             api = {
-                layout: external_define(dll, "csm_vfs_image_layout", dll_cdecl, ty_real, 2, ty_string, ty_real),
-                decode: external_define(dll, "csm_vfs_image_decode", dll_cdecl, ty_real, 4, ty_string, ty_real, ty_string, ty_real)
+                layout: external_define(dll, "csm_vfs_image_layout", dll_cdecl, ty_real, 2, ty_real, ty_real),
+                decode: external_define(dll, "csm_vfs_image_decode", dll_cdecl, ty_real, 4, ty_real, ty_real, ty_real, ty_real)
             };
     }
     catch (_e) { show_debug_message("[CSM VFS Image] Could not load the decoder: " + string(_e)); }
@@ -33,9 +33,13 @@ function csm_vfs_image_load_sprite(_buf, _size, _frames, _removeback, _smooth, _
     if ((buffer_peek(_buf, 0, buffer_u32) & 0xFFFFFF) == 0x464947) _frames = 1;
     var api = csm_vfs_image_calls();
     if (api == undefined) return -1;
-    var address = string(buffer_get_address(_buf));
+    var address = real(int64(buffer_get_address(_buf)));
     var bytes = _size;
     var layout = external_call(api.layout, address, bytes);
+    if (layout <= 0) {
+        show_debug_message("[CSM VFS Image] Cannot read image header, bytes=" + string(bytes));
+        return -1;
+    }
     var h = floor(layout / 65536), w = layout - h * 65536;
     var fw = floor(w / _frames);
     if (fw < 1 || h < 1 || fw * _frames != w || w > 8192 || h > 8192 || w * h > 16777216) return -1;
@@ -45,7 +49,7 @@ function csm_vfs_image_load_sprite(_buf, _size, _frames, _removeback, _smooth, _
     var spr = -1, surf = -1;
     try
     {
-        if (external_call(api.decode, address, bytes, string(buffer_get_address(pixels)), w * h * 4) == layout)
+        if (external_call(api.decode, address, bytes, real(int64(buffer_get_address(pixels))), w * h * 4) == layout)
         {
             surf = surface_create(w, h);
             if (surface_exists(surf))
@@ -65,6 +69,7 @@ function csm_vfs_image_load_sprite(_buf, _size, _frames, _removeback, _smooth, _
     }
     if (surface_exists(surf)) surface_free(surf);
     buffer_delete(pixels);
+    if (!sprite_exists(spr)) show_debug_message("[CSM VFS Image] Could not create sprite " + string(w) + "x" + string(h));
     return spr;
 }
 

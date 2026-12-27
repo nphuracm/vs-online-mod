@@ -10,16 +10,6 @@ function replay_hash_buffer(_buf, _bytes) {
     return external_call(global.replay_vfs_hash, replay_buffer_address(_buf), _bytes);
 }
 
-function replay_hash_resource(_source, _name) {
-    var _buf = _source.read_buffer(_name);
-    if (!buffer_exists(_buf)) return "";
-    var _bytes = buffer_get_size(_buf);
-    if (_bytes == 1) _bytes = _source.file_size(_name);
-    var _hash = replay_hash_buffer(_buf, _bytes);
-    buffer_delete(_buf);
-    return _hash;
-}
-
 function replay_chart_identity(_entry, _diff, _live = undefined, _source = undefined) {
     var _chart = "";
     if (is_struct(_live)) {
@@ -45,9 +35,10 @@ function replay_chart_identity(_entry, _diff, _live = undefined, _source = undef
         _chart = filename_name(_picked.path);
     }
     var _mods = csm_chart_mod_name(_source, _diff);
+    var _digest = _source.sha256(_chart);
     return {
-        chart: replay_hash_resource(_source, _chart),
-        mods: _mods == undefined ? "" : replay_hash_resource(_source, _mods),
+        chart: _digest,
+        mods: _mods == undefined ? "" : _source.sha256(_mods),
         chart_file: filename_name(_chart),
         mods_file: _mods == undefined ? "" : filename_name(_mods)
     };
@@ -63,11 +54,13 @@ function replay_identity_error(_identity) {
 function replay_collect_chart(_meta) {
     var _song = _meta.song;
     var _live = vs_live_room_run();
-    var _entry = variable_global_exists("currentSongInfo") ? global.currentSongInfo : undefined;
-    if (!is_struct(_entry) || _entry.chart_id != _song.chart_id) _entry = getSongEntry(_song.chart_id);
-    var _identity = replay_chart_identity(_entry, _song.difficulty, _live, csm_chart_active(_song.chart_id));
-    global.replay_last_error = replay_identity_error(_identity);
-    if (global.replay_last_error != "") return false;
+    var _play = variable_global_exists("vs_integrity_play") ? global.vs_integrity_play : undefined;
+    if (!is_struct(_play) || _play.cid != _song.chart_id) {
+        global.replay_last_error = "Gameplay resources unavailable.";
+        return false;
+    }
+    var _identity = _play.identity;
+    _meta.resources = variable_clone(_play.manifest);
     _meta.sha256.chart = _identity.chart;
     _meta.sha256.mods = _identity.mods;
     _meta.sha256.chart_file = _identity.chart_file;
@@ -89,5 +82,9 @@ function replay_check_chart(_m, _entry, _live = undefined) {
     if (_m.sha256.chart != _identity.chart) return "Chart hash mismatch: " + _identity.chart_file;
     if (_m.sha256.mods != _identity.mods || (_m.sha256.mods_file != "") != (_identity.mods_file != ""))
         return "Chart modifier hash mismatch.";
+    var _manifest = vs_integrity_manifest(_entry,_m.song.difficulty,_live,undefined,_identity);
+    if (!is_struct(_manifest)) return "Cannot verify gameplay resources.";
+    if (_manifest.files.audio != _m.resources.files.audio) return "Audio hash mismatch.";
+    if (_manifest.digest != _m.resources.digest) return "Gameplay resource mismatch.";
     return "";
 }

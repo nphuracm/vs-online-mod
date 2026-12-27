@@ -5,3 +5,6 @@
 
 dist/
 dist/*
+
+# Local ReplayMod CLI build
+/tools/replaymod/main

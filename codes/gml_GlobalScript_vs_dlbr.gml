@@ -1451,7 +1451,7 @@ function vs_dlbr_draw_search()
     draw_set_font(fnt_monacovs);
     draw_set_halign(fa_left);
     draw_set_color(c_white);
-    draw_text(px + 8, py + 3, "Search");
+    draw_text(px + 8, py + 3, (view != 1 && catalog == 0) ? "Search or enter id:ChartID" : "Search");
     draw_set_font(global.default_font);
     draw_set_color(c_lime);
     draw_text(px + 8, py + 18, vs_dlbr_clip_text(query + "_", pw - 16));
@@ -1906,8 +1906,8 @@ function vs_dlbr_on_chart_stats(_ok, _data, _status)
         if (!vs_online_is_account() || job.chartId == "" || job.diff == "") return;
         var sha = "";
         var chd = vs_dlbr_active_chart();
-        if (chd != undefined && variable_struct_exists(chd, "sha1")) sha = string(chd.sha1);
-        else if (detail != undefined && variable_struct_exists(detail, "sha1")) sha = string(detail.sha1);
+        if (chd != undefined && variable_struct_exists(chd, "sha256")) sha = string(chd.sha256);
+        else if (detail != undefined && variable_struct_exists(detail, "sha256")) sha = string(detail.sha256);
         vs_online_get_my_chart_score(job.chartId, job.diff, sha, vs_dlbr_on_chart_me);
     }
 }
@@ -1971,10 +1971,9 @@ function vs_dlbr_detail_buttons()
         if (r.kind == 0 && is_struct(detail) && struct_get_fallback(detail, "liveRevision", "") != ""
             && is_struct(chart) && (!global.vs_dlbr_from_lobby || (vs_lobby_is_owner() && vs_lobby_wp_slot(chart.difficulty) >= 0)))
         {
-            var blind = global.vs_dlbr_from_lobby && struct_get_fallback(chart, "allowBlindPlay", false) == true;
-            if (!global.vs_dlbr_from_lobby || blind)
-                array_push(b, { id: blind ? "blind" : "live", label: blind ? "Blind Play" : "DLPlay",
-                    disabled: (!global.vs_dlbr_from_lobby || blind) && vs_live_block_reason() != "" });
+            var blind = global.vs_dlbr_from_lobby;
+            array_push(b, { id: blind ? "blind" : "live", label: blind ? "Blind Play" : "DLPlay",
+                disabled: vs_live_block_reason() != "" });
         }
         if (!r.downloaded) array_push(b, { id: "dl", label: "Get" });
         else if ((r.tracked && r.need > 0) || (!r.tracked && r.kind != 0)) array_push(b, { id: "dl", label: r.tracked ? "Update" : "Get" });
@@ -2160,10 +2159,10 @@ function vs_dlbr_request_live_bests(_menu, _cid, _charts)
         var diff = vs_online_diff_api(struct_get_fallback(chart, "difficulty", ""));
         var slot = vs_live_difficulty_slot(diff);
         if (slot < 0 || !array_contains(_menu.song.allowed_difficulties, slot) || hashes[slot] != "") continue;
-        var sha = string_lower(string_trim(string(struct_get_fallback(chart, "sha1", ""))));
-        if (string_length(sha) != 40) continue;
+        var sha = string_lower(string_trim(string(struct_get_fallback(chart, "sha256", ""))));
+        if (string_length(sha) != 64) continue;
         hashes[slot] = sha;
-        array_push(jobs, { chart_id: chart_key, diff: diff, sha1: sha });
+        array_push(jobs, { chart_id: chart_key, diff: diff, sha256: sha });
     }
     if (array_length(jobs) == 0) return;
     // Bind the request to this menu and account. A response from an older
@@ -2186,7 +2185,7 @@ function vs_dlbr_live_bests_ready(_ok, _data, _status)
         if (!is_struct(entry) || !struct_get_fallback(entry, "found", false)
             || struct_get_fallback(entry, "chartId", "") != chart_key) continue;
         var slot = vs_live_difficulty_slot(struct_get_fallback(entry, "difficulty", ""));
-        if (slot < 0 || hashes[slot] == "" || struct_get_fallback(entry, "sha1", "") != hashes[slot]) continue;
+        if (slot < 0 || hashes[slot] == "" || struct_get_fallback(entry, "sha256", "") != hashes[slot]) continue;
         var points = vs_http_num(struct_get_fallback(entry, "score", undefined), -1);
         if (points >= 0) bests[slot] = points;
     }

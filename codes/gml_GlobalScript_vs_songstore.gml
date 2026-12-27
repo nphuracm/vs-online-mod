@@ -2,8 +2,8 @@
 // vs_songstore.gml — custom-song store data layer (vs-server-go /songs)
 //
 // Shared download primitives used by the home-page Chart Downloader:
-//   - vs_songstore_detail      fetch a song's full metadata (files[] + sha1)
-//   - vs_songstore_diff        sha1-diff the server files[] against local
+//   - vs_songstore_detail      fetch a song's full metadata (files[] + sha256)
+//   - vs_songstore_diff        sha256-diff the server files[] against local
 //   - vs_songstore_download_file  download one file (http_get_file)
 //
 // Charts go in the GameMaker save area under Custom Songs/<id>/.
@@ -345,7 +345,7 @@ function vs_songstore_hash_rel(_relPath)
     var p = vs_songstore_install_path(_relPath);
     if (!file_exists(p)) p = _relPath;
     if (!file_exists(p)) return "";
-    return sha1_file(p);
+    return vs_integrity_file(p);
 }
 
 function vs_songstore_ends_with(_s, _suf)
@@ -358,17 +358,17 @@ function vs_songstore_ends_with(_s, _suf)
     return string_copy(s, n - m + 1, m) == f;
 }
 
-// Runtime / editor sidecars. CSM rewrites *.stats_custom on play; vs-chart.json
-// is web-editor metadata. Neither is a playable chart file — including them
-// in the sha1 diff makes a chart look permanently out of date.
+// Ignore runtime caches and editor metadata in both local and server manifests.
 function vs_songstore_skip_file(_name)
 {
     var n = string_lower(string(_name));
     var base = string_lower(vs_songstore_basename(_name));
     if (base == "vs-chart.json" || base == ".vs_download.json" || string_ends_with(base, ".vsolbak")) return true;
-    if (vs_songstore_ends_with(n, ".stats_custom")) return true;
-    if (vs_songstore_ends_with(n, ".stats")) return true;
-    return false;
+    // GetSongStats writes <difficulty>.vmv at the song root. Check the entire
+    // relative stem so nested assets and other .vmv files still require a match.
+    if (string_ends_with(n, ".vmv"))
+        return vs_live_difficulty_slot(string_copy(n, 1, string_length(n) - 4)) >= 0;
+    return string_ends_with(n, ".stats_custom") || string_ends_with(n, ".stats");
 }
 
 function vs_songstore_is_root_info(_rel)
@@ -481,17 +481,17 @@ function vs_songstore_diff(_files, _chartId, _exact = false)
             legacyPath = dir + vs_songstore_basename(rel);
             if (localHash == "") localHash = vs_songstore_hash_rel(legacyPath);
         }
-        var serverHash = string_lower(string(f.sha1));
+        var serverHash = string_lower(string(f.sha256));
         var matched = (localHash != "" && serverHash != "" && string_lower(localHash) == serverHash);
         if (!matched)
         {
-            var item = { name: f.name, url: f.url, localPath: localPath, sha1: serverHash };
+            var item = { name: f.name, url: f.url, localPath: localPath, sha256: serverHash };
             if (vs_songstore_is_root_info(rel)) info = item;
             else array_push(need, item);
         }
         else if (!atTarget && legacyPath != "")
         {
-            var mv = { name: f.name, url: f.url, localPath: localPath, sha1: serverHash, relocateOnly: true, relocateFrom: legacyPath };
+            var mv = { name: f.name, url: f.url, localPath: localPath, sha256: serverHash, relocateOnly: true, relocateFrom: legacyPath };
             if (vs_songstore_is_root_info(rel)) info = mv;
             else array_push(need, mv);
         }
@@ -705,7 +705,7 @@ function vs_songstore_dl_init()
 function vs_songstore_download_file(_url, _localPath, _on_done, _sha = "")
 {
     vs_songstore_dl_init();
-    array_push(global.vs_dl_q, { url: _url, localPath: _localPath, on_done: _on_done, sha1: _sha });
+    array_push(global.vs_dl_q, { url: _url, localPath: _localPath, on_done: _on_done, sha256: _sha });
     vs_songstore_dl_schedule();
 }
 
@@ -758,7 +758,7 @@ function vs_songstore_dl_pump()
     if (file_exists(tmp)) file_delete(tmp);
     global.vs_dl_state.url = url;
     global.vs_dl_state.localPath = job.localPath;
-    global.vs_dl_state.sha1 = job.sha1;
+    global.vs_dl_state.sha256 = job.sha256;
     global.vs_dl_state.tmpPath = tmp;
     global.vs_dl_state.on_done = job.on_done;
     global.vs_dl_state.got = 0;
@@ -798,7 +798,7 @@ function vs_songstore_dl_commit(_ok)
     var tmp = st.tmpPath;
     var src = vs_songstore_tmp_src(tmp);
     var dest = st.localPath;
-    if (_ok && st.sha1 != "" && (src == "" || string_lower(sha1_file(src)) != st.sha1))
+    if (_ok && st.sha256 != "" && (src == "" || string_lower(vs_integrity_file(src)) != st.sha256))
     {
         _ok = false;
         vs_songstore_set_err("The file changed during the download.");

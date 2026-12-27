@@ -1,5 +1,5 @@
 // Scripted single-player counterpart to start_song. Supply a chart ID and difficulty
-// for a chart that allows scripted play, or a chart the account can already read.
+// for a chart the account can access, including unlisted songs.
 // Like start_song, options include clear_room, fail_room and quit_room.
 // The return value means accepted; on_done(status, message) runs later.
 function vs_download_play(_chart, _options = {})
@@ -102,7 +102,9 @@ function vs_download_play_catalog(_ok, _data, _status)
     if (!vs_download_play_current()) return;
     var rev = _ok && is_struct(_data) ? struct_get_fallback(_data, "liveRevision", "") : "";
     var cid = _ok && is_struct(_data) ? struct_get_fallback(_data, "chartId", "") : "";
-    if (cid == "" || rev == "" || (revision != "" && revision != rev))
+    if (!_ok && struct_get_fallback(opts, "full_confirm", false))
+        vs_download_play_finish(self, "error", "Chart preview failed (HTTP " + string(_status) + "). See vsonline.dl.log.");
+    else if (cid == "" || rev == "" || (revision != "" && revision != rev))
         vs_download_play_finish(self, "error", "This chart revision is unavailable for Download Play.");
     else if (struct_get_fallback(opts, "full_confirm", false))
     {
@@ -163,6 +165,7 @@ function vs_download_play_staged(_run, _why)
     if (!current()) return;
     if (_why != "") { vs_download_play_finish(job, "error", _why); return; }
     _run.returnRoom = job.opts.fail_room;
+    _run.allow_replay = struct_get_fallback(job.opts, "allow_replay", true);
     if (!vs_live_start(_run, job.opts)) { vs_download_play_finish(job, "error", "Could not start Download Play."); return; }
     job.phase = "playing";
 }
@@ -179,23 +182,32 @@ function vs_download_play_describe(_sid, _diff, _art, _callback, _revision = "")
 
 function vs_download_play_preview(_ok, _data, _status)
 {
-    if (!_ok || !is_struct(_data) || player != vs_online_player_id() || server != vs_online_server_url()
-        || struct_get_fallback(_data, "id", "") != sid || struct_get_fallback(_data, "liveRevision", "") == ""
-        || !array_contains(vs_live_confirm_slots(_data, 5), vs_live_difficulty_slot(diff)))
+    var why = "";
+    if (!_ok) why = "request failed";
+    else if (!is_struct(_data)) why = "invalid response";
+    else if (player != vs_online_player_id() || server != vs_online_server_url()) why = "account or server changed";
+    else if (struct_get_fallback(_data, "id", "") != sid) why = "song ID mismatch";
+    else if (struct_get_fallback(_data, "chartId", "") == "") why = "missing chart ID";
+    else if (struct_get_fallback(_data, "liveRevision", "") == "") why = "missing revision";
+    else if (!array_contains(vs_live_confirm_slots(_data, 5), vs_live_difficulty_slot(diff))) why = "difficulty unavailable";
+    vs_songstore_log("Download Play: preview HTTP=" + string(_status) + " difficulty=" + string(diff)
+        + " result=" + (why == "" ? "ok" : why));
+    if (why != "")
     {
         callback(false, undefined, _status);
         return;
     }
     var key = "preview/" + sid + "/" + diff + "/" + _data.liveRevision;
     var bytes = struct_get_fallback(_data, "cover", "");
-    if (art && bytes != "" && vs_media_jacket(key) == -1)
+    if (art && is_string(bytes) && bytes != "" && vs_media_jacket(key) == -1)
     {
         var buf = buffer_base64_decode(bytes);
         if (buffer_exists(buf))
         {
             var spr = csm_vfs_image_load_sprite(buf, buffer_get_size(buf), 1, false, false, 0, 0);
             buffer_delete(buf);
-            vs_media_remember_jacket(key, spr);
+            if (sprite_exists(spr)) vs_media_remember_jacket(key, spr);
+            else show_debug_message("[Download Play] Could not decode preview jacket: " + key);
         }
     }
     _data.cover = undefined;
@@ -207,7 +219,7 @@ function vs_download_play_tick()
 {
     // Optional mods can discover the API without depending on import order.
     if (!variable_global_exists("vs_download_play_api"))
-        global.vs_download_play_api = { version: 2, describe: vs_download_play_describe,
+        global.vs_download_play_api = { version: 3, describe: vs_download_play_describe,
             draw_catalog: vs_dlbr_draw_snapshot, launch: vs_download_play, busy: vs_download_play_busy, cancel: vs_download_play_cancel };
     var job = vs_download_play_job();
     if (job == undefined) return;

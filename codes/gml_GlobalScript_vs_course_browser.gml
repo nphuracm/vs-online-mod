@@ -53,7 +53,6 @@ function vs_courses_enter()
 
     screen_generation = 0;
     selection_generation = 0;
-    installed_build = vs_courses_build();
     batch = undefined;
     song_preflight = undefined;
     leaving = false;
@@ -168,10 +167,15 @@ function vs_courses_set_page(_next)
     play_se(sfx_songsel_cursor);
 }
 
+function vs_courses_has_board()
+{
+    return course != undefined && course.ranked && struct_get_fallback(course, "canViewLeaderboard", true);
+}
+
 function vs_courses_page_count()
 {
     if (course == undefined) return 1;
-    return description_pages + lineup_pages + (course.ranked ? 1 : 0) + 1 + ceil(array_length(chart_issues) / vs_course_rows_per_page());
+    return description_pages + lineup_pages + (vs_courses_has_board() ? 1 : 0) + 1 + ceil(array_length(chart_issues) / vs_course_rows_per_page());
 }
 
 function vs_courses_reset_preflight()
@@ -245,7 +249,6 @@ function vs_courses_step()
             var wanted = vs_courses_catalog_selection();
             if (wanted.revision == "") wanted = catalog_restore;
             if (catalog_index >= 0) catalog[catalog_index].preview = undefined;
-            installed_build = vs_courses_build();
             vs_courses_retry_art();
             local_cards = vs_courses_local_catalog();
             catalog_restore = wanted;

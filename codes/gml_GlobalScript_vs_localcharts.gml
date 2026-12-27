@@ -4,7 +4,7 @@
 // Lists and manages local custom songs in "Custom Songs/" (CSM format):
 //   - scans top-level song folders (info.json) and pack folders
 //     (songpack_info.json) into a flat, grouped list
-//   - checks for server updates by chartId (sha1 diff, reuses the songstore
+//   - checks for server updates by chartId (sha256 diff, reuses the songstore
 //     REST layer)
 //   - jumps into the song select at a chart's position
 //
@@ -532,12 +532,12 @@ function vs_localcharts_auto_check()
         var d = 0;
         repeat (array_length(diffs))
         {
-            var sha = vs_online_chart_sha1(c.chart_id, diffs[d]);
+            var sha = vs_online_chart_sha256(c.chart_id, diffs[d]);
             if (sha != "")
             {
-                var item = { chartId: c.chart_id, difficulty: vs_online_diff_api(diffs[d]), sha1: sha };
-                var vsm = vs_online_chart_vsm_sha1(c.chart_id, diffs[d]);
-                if (vsm != "") item.vsmSha1 = vsm;
+                var item = { chartId: c.chart_id, difficulty: vs_online_diff_api(diffs[d]), sha256: sha };
+                var vsm = vs_online_chart_vsm_sha256(c.chart_id, diffs[d]);
+                if (vsm != "") item.vsmSha256 = vsm;
                 array_push(charts, item);
             }
             d++;

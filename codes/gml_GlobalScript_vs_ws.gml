@@ -201,6 +201,7 @@ function vs_ws_mark_open(_why)
     {
         vs_ws_log("open (" + string(_why) + ") " + vs_ws_url_redact(ws.url));
         if (!vs_tournament_wp_active()) vs_lobby_send_q_flush();
+        else vs_evidence_stream_reset();
     }
 }
 

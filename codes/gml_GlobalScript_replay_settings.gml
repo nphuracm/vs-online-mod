@@ -49,20 +49,38 @@ function replay_resolve_save_dir() {
     return global.replay_save_dir_resolved;
 }
 
-/// 文件选择框用的真实物理目录（Win32 文件框不认 GM 的沙盒映射）。
-function replay_dialog_dir() {
-    replay_settings_ensure();
-    var _base = "";
-    try {
-        _base = string(game_save_id);
-    } catch (_e) {
-        _base = "";
-    }
-    if (_base == "") {
-        _base = working_directory;
-    }
+/// Keep the same sandbox path for enumeration and buffer_load.
+function replay_list_files() {
     replay_resolve_save_dir();
-    return _base + "Replays/";
+    var _files = [];
+    var _name = file_find_first("Replays/*.vsr", 0);
+    while (_name != "") {
+        var _base = filename_name(_name);
+        if (string_lower(filename_ext(_base)) == ".vsr") {
+            // Generated names end in .YY-MM-DD HH-MM-SS[_N].vsr.
+            // Imported names without a timestamp sort alphabetically below them.
+            var _stem = string_copy(_base, 1, string_length(_base) - 4);
+            var _dot = string_last_pos(".", _stem);
+            var _stamp = string_copy(_stem, _dot + 1, 17);
+            var _tail = string_delete(_stem, 1, _dot + 17);
+            var _label = _base;
+            if (_dot > 1 && string_length(_stamp) == 17 && string_length(string_digits(_stamp)) == 12
+                && string_char_at(_stamp, 9) == " " && (_tail == "" || string_pos("_", _tail) == 1)) {
+                _label = string_copy(_stem, 1, _dot - 1) + _tail;
+            } else {
+                _stamp = "";
+            }
+            array_push(_files, {path: "Replays/" + _base, label: _label, stamp: _stamp});
+        }
+        _name = file_find_next();
+    }
+    file_find_close();
+    array_sort(_files, function(_a, _b) {
+        if (_a.stamp != _b.stamp) return _a.stamp > _b.stamp ? -1 : 1;
+        if (_a.path == _b.path) return 0;
+        return _a.path < _b.path ? -1 : 1;
+    });
+    return _files;
 }
 
 /// 弹一条 6 秒的提示（结算页底部），保存成功/失败都走这里。

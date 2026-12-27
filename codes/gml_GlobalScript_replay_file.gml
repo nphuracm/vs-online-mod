@@ -77,6 +77,18 @@ function replay_encrypt_payload(_plain, _length) {
     return _output;
 }
 
+function replay_next_path(_replay) {
+    var _directory = replay_resolve_save_dir();
+    var _name = replay_file_name(_replay.meta);
+    var _stem = string_copy(_name, 1, string_length(_name) - 4);
+    var _suffix = 2;
+    while (file_exists(_directory + _name)) {
+        _name = _stem + "_" + string(_suffix) + ".vsr";
+        _suffix++;
+    }
+    return _directory + _name;
+}
+
 /// 保存一份回放到 Replays/，返回写入路径；失败返回空字符串。
 function replay_save_file(_replay) {
     replay_format_ensure();
@@ -87,16 +99,7 @@ function replay_save_file(_replay) {
         return "";
     }
 
-    var _directory = replay_resolve_save_dir();
-    var _name = replay_file_name(_replay.meta);
-    var _stem = string_copy(_name, 1, string_length(_name) - 4);
-    var _suffix = 2;
-    while (file_exists(_directory + _name)) {
-        _name = _stem + "_" + string(_suffix) + ".vsr";
-        _suffix++;
-    }
-    var _path = _directory + _name;
-
+    var _path = replay_next_path(_replay);
     var _plain = replay_serialize(_replay);
     if (_plain < 0) return "";
     var _plain_length = buffer_tell(_plain);
@@ -168,6 +171,7 @@ function replay_load_file(_path, _key_path) {
     }
 
     buffer_delete(_file);
+    if (is_struct(_replay)) _replay.source_filename = filename_name(_path);
     return _replay;
 }
 
@@ -223,9 +227,16 @@ function replay_save_install(_enabled = true) {
 }
 
 function replay_auto_save(_replay) {
+    if (struct_get_fallback(_replay, "private_match", false)) return;
     if (_replay.meta.result.reason != "clear" && _replay.meta.result.reason != "failed") return;
     var _text = "";
     try {
+        // VSRE encryption must never fall back to a plaintext .vsr.
+        if (global.op_replay_encrypt == 0 && global.replay_save_dir == working_directory + "Replays/"
+            && struct_get_fallback(_replay, "writer_complete", false)) {
+            var _next = replay_next_path(_replay);
+            if (replay_writer_submit(_replay, _replay, "Replays/" + filename_name(_next), true)) return;
+        }
         var _path = replay_save_file(_replay);
         if (_path == "") {
             _text = "Save failed: " + global.replay_last_error;

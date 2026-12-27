@@ -32,7 +32,8 @@ function vs_blind_selected(_ok, _data, _status)
     var round_id = _ok && is_struct(_data) ? struct_get_fallback(_data, "round", "") : "";
     if (!is_string(round_id) || string_length(round_id) != 40)
     {
-        if (instance_exists(browser)) with (browser) vs_dlbr_set_status("Could not select the blind track.");
+        var reason = vs_live_http_why(_data, "Could not select the blind track.");
+        with (browser) vs_dlbr_set_status(reason);
         return;
     }
     send_packet(AddSongPacket, { songId: 65535, chart_id: "blind/" + round_id, difficulty: 0, vs_live_sent: true });
@@ -105,7 +106,7 @@ function vs_blind_go(_ok, _data, _status)
     if (!_ok)
     {
         send_packet(StartCountdownPacket, -1);
-        vs_lobby_dl_fail("Could not start the blind round. Check readiness or select the track again.");
+        vs_lobby_dl_fail(vs_live_http_why(_data, "Could not start the blind round. Check readiness or select the track again."));
     }
 }
 
