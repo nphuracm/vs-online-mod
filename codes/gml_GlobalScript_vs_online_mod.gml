@@ -123,12 +123,12 @@ function vs_online_config_path()
 
 function vs_online_default_server()
 {
-    return "https://test-api.8mi.tech";
+    return "https://api-svc.8mi.tech"; // SVC-VSOL
 }
 
 function vs_online_default_frontend()
 {
-    return "https://online-test.8mi.tech";
+    return "https://vsol-svc.8mi.tech"; // SVC-VSOL
 }
 
 function vs_online_trim_url(_s)

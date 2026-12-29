@@ -78,8 +78,14 @@ if (!vs_gimmick_probe_assert(is_struct(legacyDisk) && is_struct(legacyRam)
     && array_length(legacyRam.mods) == 8 && legacyRam.mods[2].b == 12 && legacyRam.mods[6].b == 21
     && legacyRam.mods[7].p == -1 && struct_get(legacyRam.data, "label") == "section: intro"
     && json_stringify(legacyDisk.mods) == json_stringify(legacyRam.mods), "disk and RAM agree on legacy .vsm")) exit;
+var dense = vs_csm_parse_mod_lines(["!proxies:257", "0:13041,1,linear,0,1,prx,256"]);
+if (!vs_gimmick_probe_assert(is_struct(dense) && array_length(dense.mods) == 13042
+    && dense.mods[13041].p == 256, "dense chart with high proxy index")) exit;
+if (!vs_gimmick_probe_assert(!vs_csm_mods_valid(["!proxies:257", "0,1,linear,0,1,prx,257"])
+    && !vs_csm_mods_valid(["!proxies:100001"]), "bound proxy references and allocation")) exit;
 if (!vs_gimmick_probe_assert(!vs_csm_mods_valid(["10(:12:0),1,linear,0,1,uialpha,-1"])
-    && !vs_csm_mods_valid(["0:20000,1,linear,0,1,uialpha,-1"]), "bound legacy and plain ranges")) exit;
+    && vs_csm_mods_valid(["0:24999.75:0.25,1,linear,0,1,uialpha,-1"])
+    && !vs_csm_mods_valid(["0:25000:0.25,1,linear,0,1,uialpha,-1"]), "bound legacy and plain ranges")) exit;
 var read = vs_csm_read_text_mods(mount, "FINALE");
 if (!vs_gimmick_probe_assert(read.error == "" && read.mods == undefined, "missing modifiers are allowed")) exit;
 

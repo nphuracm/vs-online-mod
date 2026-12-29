@@ -26,7 +26,13 @@ The client requests the manifest with `mount=1`. It checks the size of each file
 
 The transport applies these limits to each transferred file. Ordinary menu mounts include the complete folder. Scripted and blind mounts omit known sibling difficulty `.vsc` and `.vsm` files. They still transfer other files without inspecting their contents. The manifest names the playback resources. CSM and Reaver read those resources from the mount. Their limits on chart parsing and audio decoding still apply.
 
-The response includes `canInstall`, which controls the offer after solo results. The server currently returns true. To add a play-only rule, apply it to every install and export route. Pack exports must use the same rule. The rule cannot prevent a modified client from retaining playback bytes.
+### Protected mounts
+
+The server marks configured SVC27 encounters and songs in open tournament matches as play-only. A protected manifest has `archiveVersion=1` and `canInstall=false`. Other songs keep their existing transfer format. Old clients receive HTTP 426 on protected playback.
+
+The Windows x64 DLL generates one X25519 key pair per mount. Each 8 MiB batch uses a separate HPKE seal with HKDF-SHA256 and AES-256-GCM over a stored ZIP. The numbered entries correspond to the chunk metadata in order. The DLL extracts directly into the received buffer. GML verifies the manifest and completed file hashes as usual. The client drops the private key after staging or cancellation. The server needs no key file.
+
+Rebuild the bundled DLL with `tools/live_archive/build.sh` using Go 1.26+ and MinGW-w64. VSML-Cross users must copy `raw/vsol_archive.dll` next to the game executable when raw file copying is disabled.
 
 ## Read the chart folder in a mod
 
@@ -44,7 +50,7 @@ Build the image DLL from [the bundled source](../../vendor/csm-vfs-image/README.
 ./dist_build.fish --image-dll "$image_dll" --reaver-dll "$reaver_dll" "$cgm_source"
 ```
 
-Set the three variables to the DLL paths and the Custom Gimmicks source directory. The script writes three mod archives to `dist/`. Test the archives with VSML against an unmodified `data.win`. If the loader does not copy files from `raw/`, copy the two DLLs to the game directory.
+Set the three variables to the DLL paths and the Custom Gimmicks source directory. The script writes three mod archives to `dist/`. Test the archives with VSML against an unmodified `data.win`. If the loader does not copy files from `raw/`, copy the bundled raw DLLs to the game directory.
 
 ## Test Download Play
 

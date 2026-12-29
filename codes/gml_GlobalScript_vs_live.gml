@@ -168,7 +168,8 @@ function vs_live_mount(_path, _expected, _origin, _context, _done)
         path += "?difficulty=" + string_lower(_expected.difficulty)
             + "&revision=" + vs_online_url_encode(_expected.revision) + "&mount=1";
     if (_origin == "script") path += "&mode=script";
-    var run = { sid: "", cid: "", diff: "", slot: -1, revision: "", origin: _origin,
+    path += (string_pos("?", path) > 0 ? "&" : "?") + "archive=1";
+    var run = { recipient: "", sid: "", cid: "", diff: "", slot: -1, revision: "", origin: _origin,
         path: _path, expected: _expected, ranked: _origin == "menu" || _origin == "wp",
         account: vs_online_player_id(), server: vs_online_server_url(),
         context: _context, done: _done, phase: "staging", audio_name: "",
@@ -195,6 +196,7 @@ function vs_live_get(_run, _path, _done)
 function vs_live_finish_fetch(_run, _why)
 {
     vs_songstore_log("Download Play: staging finished origin=" + string(_run.origin) + " ok=" + string(_why == "") + " files=" + string(_run.cursor));
+    vs_archive_release(_run);
     if (_why == "") _run.phase = "ready";
     else vs_live_discard();
     var done = _run.done;
@@ -254,6 +256,16 @@ function vs_live_fetch_done(_ok, _data, _status)
     catch (_e) { vs_csm_play_log("Download Play manifest: " + string(_e)); }
     if (why != "") { vs_live_finish_fetch(run, why); return; }
     vs_songstore_log("Download Play: manifest verified files=" + string(_data.mountCount) + " bytes=" + string(_data.mountBytes));
+    var archive_version = struct_get_fallback(_data, "archiveVersion", 0);
+    if (archive_version != 0)
+    {
+        if (archive_version != 1 || !vs_archive_begin(run, struct_get_fallback(_data, "recipientEncoding", "") == "hex"))
+        {
+            vs_live_finish_fetch(run, "Update VS Online and install vsol_archive.dll to play this chart.");
+            return;
+        }
+    }
+    vs_songstore_log("Download Play: archive=" + string(archive_version) + " recipientChars=" + string(string_length(run.recipient)));
     run.manifest = _data;
     vs_live_fetch_files(run);
 }
@@ -275,6 +287,7 @@ function vs_live_fetch_files(_run)
     var request = _run.path + "/files?revision=" + vs_online_url_encode(_run.revision) + "&difficulty=" + string_lower(_run.diff) + "&cursor=" + string(_run.cursor)
         + "&offset=" + string(_run.chunkOffset) + "&size=" + string(_run.manifest.entries[_run.cursor].size);
     if (_run.origin == "script") request += "&mode=script";
+    if (_run.recipient != "") request += "&archive=1&recipient=" + vs_online_url_encode(_run.recipient);
     vs_live_get(_run, request, vs_live_files_done);
 }
 
@@ -335,7 +348,71 @@ function vs_live_check_manifest(_data)
     return "";
 }
 
+// The DLL owns a single ephemeral recipient for the current staging run.
+function vs_archive_begin(_run, _hex)
+{
+    var dll = program_directory + "vsol_archive.dll";
+    if (os_type != os_windows || !file_exists(dll)) return false;
+    static api = undefined;
+    var keybuf = buffer_create(32, buffer_fixed, 1);
+    if (!buffer_exists(keybuf)) return false;
+    try
+    {
+        if (!is_struct(api)) api = {
+            startKey: external_define(dll, "vsol_begin", dll_cdecl, ty_real, 1, ty_real),
+            unpack: external_define(dll, "vsol_open", dll_cdecl, ty_real, 2, ty_real, ty_real)
+        };
+        _run.archiveApi = api;
+        if (external_call(api.startKey, real(int64(buffer_get_address(keybuf)))) == 1)
+        {
+            // Hex needs no special URL handling. Older servers still require padded base64.
+            if (_hex)
+            {
+                var digits = "0123456789abcdef";
+                var encoded = "";
+                for (var i = 0; i < 32; i++)
+                {
+                    var b = buffer_peek(keybuf, i, buffer_u8);
+                    encoded += string_char_at(digits, (b >> 4) + 1) + string_char_at(digits, (b & 15) + 1);
+                }
+                _run.recipient = encoded;
+            }
+            else _run.recipient = buffer_base64_encode(keybuf, 0, 32);
+        }
+    }
+    catch (_err) { _run.recipient = ""; }
+    buffer_delete(keybuf);
+    return _run.recipient != "";
+}
+
+function vs_archive_release(_run)
+{
+    if (struct_get_fallback(_run, "recipient", "") == "") return;
+    external_call(_run.archiveApi.startKey, 0);
+    _run.recipient = "";
+}
+
 function vs_live_mount_batch(_run, _data)
+{
+    if (struct_get_fallback(_run, "recipient", "") == "")
+        return vs_live_read_batch(_run, _data, -1, 0);
+    var why = "Protected Download Play archive failed verification.";
+    var payload = struct_get_fallback(_data, "archive", "");
+    if (!is_string(payload) || payload == "" || string_byte_length(payload) > 12582912) return why;
+    var packed = buffer_base64_decode(payload);
+    if (!buffer_exists(packed)) return why;
+    try
+    {
+        var length_out = external_call(_run.archiveApi.unpack, real(int64(buffer_get_address(packed))), buffer_get_size(packed));
+        if (length_out >= 0 && length_out <= 8388608)
+            why = vs_live_read_batch(_run, _data, packed, length_out);
+    }
+    catch (_err) { why = "Invalid protected Download Play batch."; }
+    buffer_delete(packed);
+    return why;
+}
+
+function vs_live_read_batch(_run, _data, _packed, _length)
 {
     if (!is_struct(_data) || _data.revision != _run.revision || _data.cursor != _run.cursor
         || _data.offset != _run.chunkOffset || !is_array(_data.files)) return "Invalid Download Play transfer cursor.";
@@ -348,19 +425,20 @@ function vs_live_mount_batch(_run, _data)
         var file = _data.files[i];
         var want = _run.manifest.entries[_run.cursor];
         if (!is_struct(file) || file.name != want.name || file.size != want.size || file.sha256 != want.sha256
-            || file.offset != _run.chunkOffset || !is_string(file.bytes)) return "Invalid Download Play file entry.";
+            || file.offset != _run.chunkOffset || (_packed < 0 && !is_string(file.bytes))) return "Invalid Download Play file entry.";
         var bytes = min(budget, want.size - _run.chunkOffset);
         if (want.size == 0)
         {
-            if (file.bytes != "" || want.sha256 != "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+            if ((_packed < 0 && file.bytes != "") || want.sha256 != "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
                 return "Download Play file failed verification: " + want.name;
         }
         else
         {
-            if (bytes <= 0 || string_byte_length(file.bytes) != ceil(bytes / 3) * 4)
+            if (bytes <= 0 || (_packed < 0 ? string_byte_length(file.bytes) != ceil(bytes / 3) * 4 : 8388608 - budget + bytes > _length))
                 return "Invalid Download Play file chunk: " + want.name;
-            var part = buffer_base64_decode(file.bytes);
+            var part = _packed < 0 ? buffer_base64_decode(file.bytes) : buffer_create(bytes, buffer_fixed, 1);
             if (!buffer_exists(part)) return "Invalid Download Play file chunk: " + want.name;
+            if (_packed >= 0) buffer_copy(_packed, 8388608 - budget, bytes, part, 0);
             if (buffer_get_size(part) != bytes)
             {
                 buffer_delete(part);
@@ -391,6 +469,7 @@ function vs_live_mount_batch(_run, _data)
         _run.chunkOffset = 0;
         _run.cursor++;
     }
+    if (_packed >= 0 && 8388608 - budget != _length) return "Invalid protected batch length.";
     return _run.cursor == _data.next && _run.chunkOffset == _data.nextOffset ? "" : "Invalid Download Play transfer cursor.";
 }
 
@@ -583,6 +662,7 @@ function vs_live_discard()
     var run = vs_live_session();
     if (run == undefined) return;
     vs_songstore_log("Download Play: releasing session origin=" + string(run.origin) + " phase=" + string(run.phase));
+    vs_archive_release(run);
     global.vs_live_run = undefined;
     vs_live_drop_media(run);
     var jacket = struct_get_fallback(run, "jacket", -1);

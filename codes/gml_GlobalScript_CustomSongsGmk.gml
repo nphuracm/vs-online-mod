@@ -1,6 +1,10 @@
 // Vendored from Custom Songs Mod (upstream: ~/Scraps/vividstasis_re/vsmlmods/vsCSM).
 // Retains CSM's path + difficulty lookup and GLOBAL.vsm fallback.
 // Resolve handler names once the gameplay gimmick object exists.
+// Disk and Download Play share this bound. A single range can generate
+// many modifiers, and loadMods creates an instance per declared proxy.
+enum VS_CSM_VSM { MAX_ENTRIES = 100000 }
+
 // Text .vsm is untrusted. Reject a file that would expand without bound or
 // name an object/proxy the game cannot schedule before the shared parser runs.
 function vs_csm_mods_valid(_lines)
@@ -31,7 +35,7 @@ function vs_csm_mods_valid(_lines)
                 if (key == "proxies")
                 {
                     proxyCount = real(value);
-                    if (!(proxyCount >= 0 && proxyCount <= 256 && proxyCount == floor(proxyCount))) return false;
+                    if (!(proxyCount >= 0 && proxyCount <= VS_CSM_VSM.MAX_ENTRIES && proxyCount == floor(proxyCount))) return false;
                 }
                 continue;
             }
@@ -45,9 +49,9 @@ function vs_csm_mods_valid(_lines)
             var span = vs_csm_mod_beat_range(fields[0]);
             if (span == undefined) return false;
             expanded += 1 + floor((span.last - span.first) / span.step);
-            if (expanded > 12000) return false;
+            if (expanded > VS_CSM_VSM.MAX_ENTRIES) return false;
             var proxy = real(fields[6]);
-            if (proxy < -1 || proxy != floor(proxy) || proxy >= 256) return false;
+            if (!(proxy >= -1 && proxy == floor(proxy))) return false;
             highestProxy = max(highestProxy, proxy);
             if (!(real(fields[1]) >= 0)) return false;
         }
@@ -133,7 +137,7 @@ function vs_csm_parse_mod_lines(lines)
             {
                 // Bound the actual expansion even if floating-point rounding
                 // changes the estimate or the step stops advancing.
-                if (array_length(modsDefinition.mods) >= 12000 || i + span.step <= i)
+                if (array_length(modsDefinition.mods) >= VS_CSM_VSM.MAX_ENTRIES || i + span.step <= i)
                 {
                     vs_csm_play_log("Text modifier expansion exceeds the playback limits");
                     return undefined;

@@ -81,6 +81,7 @@ vs-online-mod/
 │   ├── gml_GlobalScript_vs_auth.gml         # 登录面板动作
 │   ├── gml_GlobalScript_SuggestSongPacket.gml
 │   └── gml_Object_vs_downloader_browser_*   # 下载管理器界面（只留实例变量）
+├── raw/vsol_archive.dll                     # 受保护谱面的内存解包组件
 ├── raw/csm_vfs_image.dll                    # 内置 Windows VFS 图片解码器
 ├── vendor/csm-vfs-image/                   # 图片解码器源码
 ├── objects/vs_downloader_browser.json
@@ -135,7 +136,7 @@ VSOL 保留的差异都是刻意的：双根扫描（存档区 + `program_direct
 
 ### Download Play
 
-在首页 Chart Downloader 的线上谱面详情选择 **DLPlay**。开打前的面板会淡入，并显示歌曲、曲师、谱师及可选难度。每个难度旁会显示账号在该谱面版本的最佳成绩。你可以在此调整游戏选项，包括 Autoplay。选 **BEGIN SONG** 后，游戏把整个歌曲目录载入内存，保留原有相对路径。开场和结算沿用普通选曲流程。若本地没有此谱，结算返回后可以选择安装刚才游玩的版本。
+在首页 Chart Downloader 的线上谱面详情选择 **DLPlay**。开打前的面板会淡入，并显示歌曲、曲师、谱师及可选难度。每个难度旁会显示账号在该谱面版本的最佳成绩。你可以在此调整游戏选项，包括 Autoplay。选 **BEGIN SONG** 后，游戏把整个歌曲目录载入内存，保留原有相对路径。开场和结算沿用普通选曲流程。普通谱面可在结算后选择安装。受保护谱面只能在线加载，需要将随包提供的 vsol_archive.dll 放在游戏程序旁。
 
 在 Worldcross Play 房间，主持人可以从现有的 **Downloader** 打开已发布歌曲的详情，选择难度并按 **DLPlay**，将它设为下一首。房间锁定服务器上的歌曲版本，但每位玩家仍可自行选择难度。本地文件符合房间版本时直接游玩；文件缺失或版本不符时，可以选择 **Download Play**，不改动曲库。每场只接受当前歌曲和所选难度的就绪状态。请让房间里的所有玩家更新 VS Online 客户端。
 
@@ -200,7 +201,7 @@ REST 用 **`https://`**。大厅用原生 **`wss://`**（默认与 REST 同主�
 
 ## 安装（测试）
 
-请使用支持 `codepatches.final.json` 和 `ExpectedMatches` 的 VSML-Cross。若加载器不复制 `raw/`，请将 `raw/ReplayModDependcies.dll`（v11，支持 VSR6 和资源校验）、`raw/replay_vfs.dll` 和 `raw/csm_vfs_image.dll` 放入游戏安装目录。
+请使用支持 `codepatches.final.json` 和 `ExpectedMatches` 的 VSML-Cross。若加载器不复制 `raw/`，请将 `raw/ReplayModDependcies.dll`（v11，支持 VSR6 和资源校验）、`raw/replay_vfs.dll`、`raw/csm_vfs_image.dll` 和 `raw/vsol_archive.dll` 放入游戏安装目录。
 
 1. 把本目录放入 `vsml/mods/` 下（路径 `vsml/mods/vs-online-mod/codepatches.json`）。升级时请移除旧版 mod 目录再复制。
 2. 若要用 Custom 引擎游玩自制谱，安装与游戏版本匹配、支持 CSM VFS 的 Reaver DLL。移除旧版 `Reaver-Engine` 插件目录（包含附加 GML 的版本）。如果不用 Reaver，请恢复游戏的原版原生扩展。
