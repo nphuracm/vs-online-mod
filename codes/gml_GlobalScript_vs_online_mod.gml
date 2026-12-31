@@ -18,9 +18,9 @@
 //
 // Config file: <game save dir>/vsonline   (JSON, no extension)
 // {
-//   "server": "https://test-api.8mi.tech", // REST / API base URL
-//   "frontend": "https://online-test.8mi.tech",   // device-flow / account website
-//   "ws": "wss://test-api.8mi.tech",       // optional lobby WS (derived from server if omitted)
+//   "server": "https://api-svc.8mi.tech", // REST / API base URL
+//   "frontend": "https://vsol-svc.8mi.tech",   // device-flow / account website
+//   "ws": "wss://api-svc.8mi.tech",       // optional lobby WS (derived from server if omitted)
 //   "playerId": "...",                        // filled in by M2 (identity)
 //   "token": "...",                           // bearer token
 //   "refresh_token": "...",                   // device-flow refresh token
@@ -296,11 +296,15 @@ function vs_online_endpoints_mismatch(_cfg)
     var sh = vs_online_url_host(_cfg.server);
     var fh = vs_online_url_host(_cfg.frontend);
     if (sh == "" || fh == "") return false;
+    // The svc27 endpoints form a pair. Flag a mixed test/production config.
+    var prodServer = sh == vs_online_url_host(vs_online_default_server());
+    var prodSite = fh == vs_online_url_host(vs_online_default_frontend());
+    if (prodServer || prodSite) return prodServer != prodSite;
     var sBase = sh;
     var fBase = fh;
     if (string_pos("test-api.", sh) == 1) sBase = string_copy(sh, 10, string_length(sh));
     else if (string_pos("online-api.", sh) == 1) sBase = string_copy(sh, 12, string_length(sh));
-    if (string_pos("online-test.", fh) == 1) fBase = string_copy(fh, 12, string_length(fh));
+    if (string_pos("online-test.", fh) == 1) fBase = string_copy(fh, 13, string_length(fh));
     else if (string_pos("online.", fh) == 1) fBase = string_copy(fh, 8, string_length(fh));
     return (sBase != fBase);
 }

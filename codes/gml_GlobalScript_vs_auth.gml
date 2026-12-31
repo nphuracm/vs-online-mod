@@ -42,7 +42,7 @@ function vs_auth_flow_started(_ok, _data, _status)
             apiUri = string(_data.verification_uri);
         verification_uri = vs_online_pick_device_uri(apiUri, verification_uri);
         if (apiUri != "" && apiUri != verification_uri)
-            vs_auth_note("device_uri ignored api=" + apiUri);
+            vs_auth_note("device_uri ignored");
         verification_uri_complete = "";
         if (variable_struct_exists(_data, "verification_uri_complete") && string(_data.verification_uri_complete) != "")
         {
@@ -54,7 +54,7 @@ function vs_auth_flow_started(_ok, _data, _status)
         interval = variable_struct_exists(_data, "interval") ? max(vs_http_num(_data.interval, 5), 5) : 5;
         poll_at = current_time + interval * 1000;
         message = "Waiting for approval...";
-        vs_auth_note("device_authorization http=" + string(_status) + " code=" + string(user_code));
+        vs_auth_note("device_authorization http=" + string(_status));
         play_se(sfx_songsel_select);
         vs_auth_open_device_page();
         vs_http_sweep_defer_for_device();
@@ -65,12 +65,7 @@ function vs_auth_flow_started(_ok, _data, _status)
         message = "Could not start device flow. Is the server reachable?";
         var why = "json missing";
         if (_data != undefined) why = "no device_code";
-        var preview = "";
-        if (variable_global_exists("vs_http_last_text") && string(global.vs_http_last_text) != "")
-        {
-            preview = " body=" + string_copy(string(global.vs_http_last_text), 1, 80);
-        }
-        vs_auth_note("device_authorization FAIL http=" + string(_status) + " " + why + " api=" + vs_online_server_url() + preview);
+        vs_auth_note("device_authorization FAIL http=" + string(_status) + " " + why + " api=" + vs_online_server_url());
     }
 }
 

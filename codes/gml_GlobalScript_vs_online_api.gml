@@ -312,6 +312,7 @@ function vs_http_q_init()
     // Each slot is independent: oCoroutineManager's HTTP event can fire for
     // official coroutines before any vs_http_request has run (new install /
     // first boot). Reading vs_http_cur then crashes the whole manager.
+    if (!variable_global_exists("vs_identity_epoch")) global.vs_identity_epoch = 0;
     if (!variable_global_exists("vs_http_q")) global.vs_http_q = [];
     if (!variable_global_exists("vs_http_busy")) global.vs_http_busy = false;
     if (!variable_global_exists("vs_http_cur")) global.vs_http_cur = undefined;
@@ -445,6 +446,7 @@ function vs_http_request_ex(_url, _method, _headers, _body, _on_done, _json, _af
     var to = vs_http_resolve_timeout(_timeout);
     var job =
     {
+        identity_epoch: global.vs_identity_epoch,
         url: _url,
         path: "",
         authed: false,
@@ -480,6 +482,7 @@ function vs_http_request_path(_path, _authed, _method, _headers, _body, _on_done
     var to = vs_http_resolve_timeout(_timeout);
     var job =
     {
+        identity_epoch: global.vs_identity_epoch,
         url: "",
         path: _path,
         account: _account,
@@ -612,6 +615,7 @@ function vs_http_make_refresh_job()
     var cfg = vs_online_get_config();
     var body = "grant_type=refresh_token&refresh_token=" + vs_online_url_encode(cfg.refresh_token) + "&client_id=game";
     return {
+        identity_epoch: global.vs_identity_epoch,
         url: vs_online_server_url() + "/oauth2/token",
         path: "",
         authed: false,
@@ -696,12 +700,20 @@ function vs_http_retry_ms(_text)
     return 60000;
 }
 
+// Only discard identity handlers. Other jobs may own buffers or UI state
+// and must still run their normal completion/cleanup callbacks.
+function vs_http_stale_identity(_job)
+{
+    return _job.identity_epoch != global.vs_identity_epoch
+        && (_job.path == "/api/v1/players/me" || vs_http_job_is_oauth(_job));
+}
+
 function vs_http_prune_obsolete(_queue)
 {
     for (var i = array_length(_queue) - 1; i >= 0; --i)
     {
         var wanted = struct_get_fallback(_queue[i], "wanted", undefined);
-        if (wanted != undefined && !wanted()) array_delete(_queue, i, 1);
+        if (vs_http_stale_identity(_queue[i]) || (wanted != undefined && !wanted())) array_delete(_queue, i, 1);
     }
     return _queue;
 }
@@ -721,7 +733,7 @@ function vs_http_tick()
     var job = global.vs_http_cur;
     if (job != undefined && current_time >= job.deadline)
     {
-        show_debug_message("VS Online: HTTP timeout " + string(job.method) + " " + string(job.url));
+        show_debug_message("VS Online: HTTP timeout " + string(job.method) + " " + vs_ws_url_redact(job.url));
         vs_http_complete(job, false, "", -1);
     }
     // Give a released OAuth poll one chance to restart during device login.
@@ -802,11 +814,11 @@ function vs_http_start_current()
     {
         job.rid = -1;
         job.failed = true;
-        show_debug_message("VS Online: HTTP failed to start " + string(job.method) + " " + string(job.url));
+        show_debug_message("VS Online: HTTP failed to start " + string(job.method) + " " + vs_ws_url_redact(job.url));
         return;
     }
     job.failed = false;
-    show_debug_message("VS Online: HTTP start " + string(job.method) + " " + string(job.url) + " rid=" + string(job.rid));
+    show_debug_message("VS Online: HTTP start " + string(job.method) + " " + vs_ws_url_redact(job.url) + " rid=" + string(job.rid));
 }
 
 // GameMaker HTTP async:
@@ -833,7 +845,7 @@ function vs_http_on_async()
     }
     if (async_load == -1)
     {
-        show_debug_message("VS Online: HTTP timeout " + string(job.method) + " " + string(job.url));
+        show_debug_message("VS Online: HTTP timeout " + string(job.method) + " " + vs_ws_url_redact(job.url));
         vs_http_complete(job, false, "", -1);
         return true;
     }
@@ -884,7 +896,7 @@ function vs_http_on_async()
             ok = true;
         }
     }
-    show_debug_message("VS Online: HTTP done " + string(job.method) + " " + string(job.url) + " http=" + string(httpStatus) + " ok=" + string(ok));
+    show_debug_message("VS Online: HTTP done " + string(job.method) + " " + vs_ws_url_redact(job.url) + " http=" + string(httpStatus) + " ok=" + string(ok));
     vs_http_complete(job, ok, text, httpStatus);
     return true;
 }
@@ -899,13 +911,21 @@ function vs_http_complete(_job, _ok, _text, _status)
         ds_map_destroy(_job.hdr);
         _job.hdr = undefined;
     }
+    // A response can arrive after logout, even after a new login.
+    if (vs_http_stale_identity(_job))
+    {
+        global.vs_http_busy = false;
+        global.vs_http_cur = undefined;
+        vs_http_pump();
+        return;
+    }
     var st = vs_http_num(_status, -1);
     if (!_ok && st == 429 && _job.retries < 1 && global.vs_http_held == undefined &&
         struct_get_fallback(_job, "wanted", undefined) == undefined)
     {
         _job.retries += 1;
         var waitMs = vs_http_retry_ms(_text);
-        show_debug_message("VS Online: HTTP 429 backoff ms=" + string(waitMs) + " " + string(_job.method) + " " + string(_job.url));
+        show_debug_message("VS Online: HTTP 429 backoff ms=" + string(waitMs) + " " + string(_job.method) + " " + vs_ws_url_redact(_job.url));
         global.vs_http_busy = false;
         global.vs_http_cur = undefined;
         global.vs_http_hold_until = current_time + waitMs;
@@ -919,7 +939,7 @@ function vs_http_complete(_job, _ok, _text, _status)
         if (variable_struct_exists(cfg, "refresh_token") && cfg.refresh_token != "")
         {
             _job.retries += 1;
-            show_debug_message("VS Online: HTTP 401 — refresh and retry " + string(_job.method) + " " + string(_job.path));
+            show_debug_message("VS Online: HTTP 401 — refresh and retry " + string(_job.method) + " " + vs_ws_url_redact(_job.path));
             global.vs_http_busy = false;
             global.vs_http_cur = undefined;
             array_insert(global.vs_http_q, 0, _job);
@@ -940,7 +960,6 @@ function vs_http_complete(_job, _ok, _text, _status)
 
 function vs_http_finish(_job, _ok, _text, _status)
 {
-    global.vs_http_last_text = (_text == undefined || vs_http_live_job(_job)) ? "" : string(_text);
     var data = _text;
     if (_job.json)
     {
@@ -950,8 +969,7 @@ function vs_http_finish(_job, _ok, _text, _status)
             try { data = json_parse(_text); } catch (_e) { }
             if (data == undefined || (!is_struct(data) && !is_array(data)))
             {
-                show_debug_message("VS Online: JSON parse fail http=" + string(_status)
-                    + (vs_http_live_job(_job) ? " (Download Play payload)" : " text=" + string_copy(string(_text), 1, 120)));
+                show_debug_message("VS Online: JSON parse fail http=" + string(_status));
                 data = undefined;
             }
         }
@@ -1370,6 +1388,19 @@ function vs_online_ensure_identity_me_ok(_ok, _data)
 
 function vs_online_drop_identity()
 {
+    vs_http_q_init();
+    global.vs_identity_epoch++;
+    global.vs_identity_busy = false;
+    global.vs_identity_q = [];
+    global.vs_oauth_start_q = [];
+    global.vs_oauth_poll_q = [];
+    global.vs_oauth_refresh_q = [];
+    global.vs_token_refresh_busy = false;
+    if (global.vs_http_held != undefined && vs_http_stale_identity(global.vs_http_held))
+    {
+        global.vs_http_held = undefined;
+        global.vs_http_hold_until = 0;
+    }
     global.vs_identity_ok = false;
     vs_csm_scores_merge_invalidate();
     if (variable_global_exists("vs_http_deferred")) global.vs_http_deferred = [];

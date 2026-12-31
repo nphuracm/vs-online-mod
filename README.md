@@ -1,6 +1,8 @@
 # vs-online-mod
 
-**当前分支 `test`：默认连测试服**（`https://test-api.8mi.tech` / `https://online-test.8mi.tech`）。生产默认在 `main`。
+**svc27 默认连接正式服**（`https://api-svc.8mi.tech` / `https://vsol-svc.8mi.tech`）。
+
+从测试服迁移时，升级不会覆盖已有的 `vsonline` 配置。请先在游戏内退出测试账号并关闭游戏，再将 `server` 和 `frontend` 改为下方示例中的正式服地址。如有指向测试服的 `ws` 字段，请删除该字段。重新启动游戏后登录正式服。
 
 让 **vivid/stasis** 脱离 Steam、接入自定义服务器（[vs-server-go](https://github.com/vivid-stasis-revival/vs-server-go)）的联网 mod，按 [vsml](https://github.com/vivid-stasis-revival/vsml) 格式编写。
 
@@ -17,16 +19,16 @@
 
 ```json
 {
-  "server": "https://test-api.8mi.tech",
-  "frontend": "https://online-test.8mi.tech"
+  "server": "https://api-svc.8mi.tech",
+  "frontend": "https://vsol-svc.8mi.tech"
 }
 ```
 
 字段：
 | 字段 | 说明 |
 |---|---|
-| `server` | REST / API base URL（必填；默认 `https://test-api.8mi.tech`） |
-| `frontend` | 账号站 / 设备流页面（默认 `https://online-test.8mi.tech`） |
+| `server` | REST / API base URL（必填；默认 `https://api-svc.8mi.tech`） |
+| `frontend` | 账号站 / 设备流页面（默认 `https://vsol-svc.8mi.tech`） |
 | `ws` | 大厅 WebSocket 地址（可选；不写则 `https://主机` → `wss://主机`，`http://` → `ws://`） |
 | `playerId` / `token` | 服务器身份（mod 自动写入） |
 | `refresh_token` | OAuth2 设备流刷新令牌（30 天，启动时自动旋转刷新） |
