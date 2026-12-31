@@ -7,7 +7,7 @@ function vs_download_play(_chart, _options = {})
     var done = struct_get_fallback(_options, "on_done", undefined);
     var why = vs_live_block_reason();
     if (why == "" && (!vs_online_is_custom() || !vs_online_is_account())) why = "Sign in to VS Online first.";
-    if (why == "" && (vs_live_session() != undefined || vs_download_play_job() != undefined
+    if (why == "" && (vs_live_session() != undefined || vs_story_busy() || vs_download_play_job() != undefined
         || instance_exists(o_songselect_newconfirm) || instance_exists(vs_downloader_browser)
         || global.transition_occuring || vs_lobby_has_code())) why = "Download Play is busy.";
     if (why != "") { if (done != undefined) done("error", why); return false; }
@@ -217,6 +217,7 @@ function vs_download_play_preview(_ok, _data, _status)
 
 function vs_download_play_tick()
 {
+    vs_story_tick();
     // Optional mods can discover the API without depending on import order.
     if (!variable_global_exists("vs_download_play_api"))
         global.vs_download_play_api = { version: 3, describe: vs_download_play_describe,
@@ -241,5 +242,141 @@ function vs_download_play_tick()
     {
         if (instance_exists(job.menu)) vs_song_preflight_tick(job.menu);
         else vs_download_play_finish(job, "cancelled", "");
+    }
+}
+
+// Standalone episodes borrow a sealed CSM mount until CEM leaves scene_story.
+// This shares the single protected-transfer recipient with charts, but never
+// installs a chart source, song row, score target or custom audio session.
+function vs_story_session()
+{
+    return variable_global_exists("vs_story_run") ? global.vs_story_run : undefined;
+}
+
+function vs_story_busy()
+{
+    return vs_story_session() != undefined;
+}
+
+function vs_story_progress()
+{
+    var run = vs_story_session();
+    if (run == undefined) return 0;
+    return run.phase == "playing" ? 1 : vs_live_transfer_progress(run);
+}
+
+function vs_story_finish(_run, _status, _why)
+{
+    if (vs_story_session() != _run) return;
+    global.vs_story_run = undefined;
+    vs_mount_release(_run);
+    var done = _run.done;
+    _run.done = undefined;
+    if (done != undefined) done(_status, _why);
+}
+
+function vs_story_cancel()
+{
+    var run = vs_story_session();
+    if (run == undefined) return false;
+    if (run.phase == "playing") return run.bridge.cancel();
+    vs_story_finish(run, "cancelled", "");
+    return true;
+}
+
+function vs_story_play(_id, _options = {})
+{
+    var done = struct_get_fallback(_options, "on_done", undefined);
+    var bridge = variable_global_exists("mod_cs_api") ? global.mod_cs_api : undefined;
+    var browser = struct_get_fallback(_options, "browser", noone);
+    var why = "";
+    if (!is_string(_id) || _id == "") why = "Supply a story ID.";
+    else if (!vs_online_is_custom() || !vs_online_is_account()) why = "Sign in to VS Online first.";
+    else if (!is_struct(bridge) || struct_get_fallback(bridge, "version", 0) != 1)
+        why = "Install the Custom Episodes VFS mod and visit the main menu.";
+    else if (vs_story_busy() || vs_live_session() != undefined || vs_download_play_busy()
+        || global.transition_occuring || vs_lobby_has_code() || bridge.busy() || room == scene_story
+        || (instance_exists(vs_downloader_browser) && browser == noone)) why = "Download Play is busy.";
+    if (why != "") { if (done != undefined) done("error", why); return false; }
+    var dest = struct_get_fallback(_options, "return_room", room);
+    var run = { storyId: _id, bridge: bridge, phase: "staging", batchQuery: "", done: done,
+        browser: browser, sourceRoom: room, returnRoom: dest, quitRoom: struct_get_fallback(_options, "quit_room", dest) };
+    vs_mount_begin(run, "/api/v1/stories/" + vs_online_url_encode(_id) + "/live",
+        vs_story_session, vs_story_stage, vs_story_staged);
+    global.vs_story_run = run;
+    vs_live_get(run, run.path + "?mount=1&archive=1", vs_story_manifest);
+    return true;
+}
+
+function vs_story_manifest(_ok, _data, _status)
+{
+    if (vs_story_session() != self) return;
+    if (!_ok || !is_struct(_data))
+    {
+        vs_story_finish(self, "error", vs_live_http_why(_data, "Could not load the story."));
+        return;
+    }
+    if (!vs_story_current(self)) { vs_story_finish(self, "cancelled", ""); return; }
+    var entry = struct_get_fallback(_data, "entry", undefined);
+    self.revision = struct_get_fallback(_data, "revision", "");
+    if (struct_get_fallback(_data, "id", "") != storyId || !is_struct(entry)
+        || struct_get_fallback(entry, "story", "") != "story.json" || !is_string(revision)
+        || string_length(revision) != 64 || revision != struct_get_fallback(_data, "distributionDigest", ""))
+    {
+        vs_story_finish(self, "error", "Invalid story manifest.");
+        return;
+    }
+    if (struct_get_fallback(_data, "mountCount", 0) > 1 && !csm_vfs_image_ready())
+    {
+        vs_story_finish(self, "error", "Story images require csm_vfs_image.dll.");
+        return;
+    }
+    vs_mount_manifest(self, _data);
+}
+
+function vs_story_stage(_run, _data)
+{
+    if (!vs_story_current(_run) || _run.bridge.busy()) return "Story playback interrupted.";
+    if (!_run.bridge.play(_run.source, _data.entry.story, {
+        return_room: _run.returnRoom, quit_room: _run.quitRoom, on_done: method(_run, vs_story_done)
+    })) return "Could not start story.json.";
+    return "";
+}
+
+function vs_story_staged(_run, _why)
+{
+    if (_why != "") { vs_story_finish(_run, "error", _why); return; }
+    vs_archive_release(_run);
+    _run.phase = "playing";
+    if (instance_exists(_run.browser)) with (_run.browser) instance_destroy();
+}
+
+function vs_story_done(_status, _message)
+{
+    vs_story_finish(self, _status, _message);
+}
+
+function vs_story_current(_run)
+{
+    return room == _run.sourceRoom && (_run.browser == noone || instance_exists(_run.browser))
+        && _run.account == vs_online_player_id() && _run.server == vs_online_server_url()
+        && vs_online_is_custom() && vs_online_is_account() && !global.transition_occuring;
+}
+
+function vs_story_tick()
+{
+    if (!variable_global_exists("vs_story_api"))
+        global.vs_story_api = { version: 1, play: vs_story_play, busy: vs_story_busy,
+            progress: vs_story_progress, cancel: vs_story_cancel };
+    var run = vs_story_session();
+    if (run != undefined && run.phase == "staging" && !vs_story_current(run)) vs_story_cancel();
+    if (variable_global_exists("vs_story_resume") && is_struct(global.vs_story_resume)
+        && room == scene_mainmenu && instance_exists(o_newmenu_main) && !global.transition_occuring)
+    {
+        var state = global.vs_story_resume;
+        global.vs_story_resume = undefined;
+        o_newmenu_main.is_active = false;
+        global.vs_dlbr_from_lobby = false;
+        vs_dlbr_open_browser(state);
     }
 }

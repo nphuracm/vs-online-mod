@@ -1,63 +1,14 @@
 // Vendored from Custom Songs Mod (upstream: ~/Scraps/vividstasis_re/vsmlmods/vsCSM).
 // Retains CSM's path + difficulty lookup and GLOBAL.vsm fallback.
 // Resolve handler names once the gameplay gimmick object exists.
-// Disk and Download Play share this bound. A single range can generate
-// many modifiers, and loadMods creates an instance per declared proxy.
+// Bound work amplified by a tiny input (range repeats and proxy instances).
 enum VS_CSM_VSM { MAX_ENTRIES = 100000 }
 
-// Text .vsm is untrusted. Reject a file that would expand without bound or
-// name an object/proxy the game cannot schedule before the shared parser runs.
+// Compatibility entry point. Playback parses once, without a validation pass.
 function vs_csm_mods_valid(_lines)
 {
-    if (!is_array(_lines)) return false;
-    var expanded = 0;
-    var proxyCount = 0;
-    var highestProxy = -1;
-    var mpf = false;
-    try
-    {
-        for (var i = 0; i < array_length(_lines); i++)
-        {
-            var line = string_trim(_lines[i]);
-            if (line == "") continue;
-            if (line == "mpf") { mpf = true; continue; }
-            if (string_starts_with(line, "!"))
-            {
-                var header = vs_csm_mod_header(line);
-                if (header == undefined) return false;
-                var key = header.key;
-                var value = header.value;
-                if (key == "obj")
-                {
-                    var obj = asset_get_index(value);
-                    if (!object_exists(obj) || (obj != obj_base_gimmick && !object_is_ancestor(obj, obj_base_gimmick))) return false;
-                }
-                if (key == "proxies")
-                {
-                    proxyCount = real(value);
-                    if (!(proxyCount >= 0 && proxyCount <= VS_CSM_VSM.MAX_ENTRIES && proxyCount == floor(proxyCount))) return false;
-                }
-                continue;
-            }
-            var fields = string_split(line, ",");
-            if (mpf)
-            {
-                if (array_length(fields) != 3 || fields[2] == "" || real(fields[1]) < real(fields[0])) return false;
-                continue;
-            }
-            if (array_length(fields) != 7) return false;
-            var span = vs_csm_mod_beat_range(fields[0]);
-            if (span == undefined) return false;
-            expanded += 1 + floor((span.last - span.first) / span.step);
-            if (expanded > VS_CSM_VSM.MAX_ENTRIES) return false;
-            var proxy = real(fields[6]);
-            if (!(proxy >= -1 && proxy == floor(proxy))) return false;
-            highestProxy = max(highestProxy, proxy);
-            if (!(real(fields[1]) >= 0)) return false;
-        }
-    }
+    try { return is_struct(vs_csm_parse_mod_lines(_lines)); }
     catch (_e) { return false; }
-    return highestProxy < proxyCount;
 }
 
 // No sidecar is valid. An existing sidecar that cannot load is a separate result.
@@ -65,8 +16,6 @@ function vs_csm_read_text_mods(_source, _diff)
 {
     var name = csm_chart_mod_name(_source, _diff);
     if (name == undefined) return { mods: undefined, error: "" };
-    if (csm_chart_playback_text_too_large(_source, name))
-        return { mods: undefined, error: "Chart modifier file exceeds 2 MiB: " + name };
     try
     {
         var raw = _source.read_text(name);
@@ -90,11 +39,8 @@ function load_text_mods(path, diff, _source = undefined)
 
 function vs_csm_parse_mod_lines(lines)
 {
-    if (!vs_csm_mods_valid(lines))
-    {
-        vs_csm_play_log("Invalid text modifier data");
-        return undefined;
-    }
+    if (!is_array(lines)) return undefined;
+    var repeats = 0;
     var modsDefinition = { vs_text: true, data: { proxies: 0, obj: "obj_base_gimmick" }, mods: [], perFrame: [] };
     var mode = "mods";
     for (var row = 0; row < array_length(lines); row++)
@@ -113,12 +59,26 @@ function vs_csm_parse_mod_lines(lines)
         if (string_starts_with(line, "!"))
         {
             var header = vs_csm_mod_header(line);
+            if (header == undefined) return undefined;
+            if (header.key == "proxies")
+            {
+                var count = real(header.value);
+                if (!(count >= 0 && count <= VS_CSM_VSM.MAX_ENTRIES && count == floor(count))) return undefined;
+            }
+            if (header.key == "obj")
+            {
+                // Never instantiate unrelated game objects from a chart.
+                var obj = asset_get_index(header.value);
+                if (!object_exists(obj) || (obj != obj_base_gimmick && !object_is_ancestor(obj, obj_base_gimmick)))
+                    header.value = "obj_base_gimmick";
+            }
             variable_struct_set(modsDefinition.data, header.key, header.value);
             continue;
         }
         if (mode == "mods")
         {
             var parts = string_split(line, ",");
+            if (array_length(parts) < 7) return undefined;
             var dur = parts[1];
             var ease = string_trim(parts[2]);
             var from = parts[3];
@@ -126,6 +86,7 @@ function vs_csm_parse_mod_lines(lines)
             var modName = string_trim(parts[5]);
             var proxy = parts[6];
             var span = vs_csm_mod_beat_range(parts[0]);
+            if (span == undefined) return undefined;
             
             if (from == "_")
                 from = "573613";
@@ -135,13 +96,6 @@ function vs_csm_parse_mod_lines(lines)
             
             for (var i = span.first; i <= span.last; i += span.step)
             {
-                // Bound the actual expansion even if floating-point rounding
-                // changes the estimate or the step stops advancing.
-                if (array_length(modsDefinition.mods) >= VS_CSM_VSM.MAX_ENTRIES || i + span.step <= i)
-                {
-                    vs_csm_play_log("Text modifier expansion exceeds the playback limits");
-                    return undefined;
-                }
                 var ms = 
                 {
                     b: i,
@@ -155,11 +109,16 @@ function vs_csm_parse_mod_lines(lines)
                 ms.e = struct_get(global.eases, ease);
                 ms.ig = struct_exists(global.mods, ms.m);
                 array_push(modsDefinition.mods, ms);
+                // A single event needs no representable successor, even at huge beats.
+                if (i == span.last || i + span.step > span.last) break;
+                repeats++;
+                if (i + span.step <= i || repeats > VS_CSM_VSM.MAX_ENTRIES) return undefined;
             }
         }
         else if (mode == "mpf")
         {
             var parts = string_split(line, ",");
+            if (array_length(parts) < 3) return undefined;
             var m = 
             {
                 b: real(parts[0]),
@@ -245,6 +204,7 @@ function vs_csm_mod_beat_range(_text)
     var first = real(beats[0]);
     var last = count > 1 ? real(beats[1]) : first;
     var step = count > 2 ? real(beats[2]) : 1;
-    if (!(step > 0 && !is_infinity(step) && first >= -10000 && last <= 25000 && last >= first && first + step > first)) return undefined;
+    if (is_nan(first) || is_nan(last) || is_infinity(first) || is_infinity(last)) return undefined;
+    if (first < last && (!(step > 0) || is_infinity(step))) return undefined;
     return { first: first, last: last, step: step };
 }

@@ -680,6 +680,17 @@ function vs_online_add_options()
     array_push(global.options_categories[ci].options, array_length(global.system_options));
     array_push(global.system_options, accountOpt);
 
+    var doctorOpt = {
+        name: "Doctor",
+        description: "Check VS Online installation and connection.",
+        type: 3,
+        get_description: vs_doctor_desc,
+        read_value: vs_online_opt_noop,
+        do_function: vs_doctor_open
+    };
+    array_push(global.options_categories[ci].options, array_length(global.system_options));
+    array_push(global.system_options, doctorOpt);
+
     var bwpCat = { title: "Better Worldcross Play", options: [] };
     array_push(global.options_categories, bwpCat);
     var bi = array_length(global.options_categories) - 1;
@@ -1419,4 +1430,404 @@ function vs_online_send_packet(_type, _buffer)
     // Worldcross binary packet relay.
     if (vs_tournament_wp_active()) return;
     vs_lobby_send_packet(_type, _buffer);
+}
+
+// Doctor shares this script to keep vs_ws in VSML-Cross's first 64-file import group.
+function vs_doctor_transition(_dest)
+{
+    play_se(sfx_songsel_beginsong);
+    var tr = instance_create_depth(160, 90, -10000, o_transition_diamond);
+    with (tr)
+    {
+        TweenEasyScale(1, 1, 320, 320, 0, 60, EaseOutQuad);
+        next_room = _dest;
+        alarm[0] = 60;
+    }
+}
+
+function vs_doctor_open()
+{
+    if (!variable_global_exists("vs_doctor_room"))
+    {
+        var dest = room_add();
+        room_set_width(dest, 320);
+        room_set_height(dest, 180);
+        room_instance_add(dest, 0, 0, vs_doctor_panel);
+        global.vs_doctor_room = dest;
+    }
+    global.vs_doctor_return = room;
+    vs_doctor_transition(global.vs_doctor_room);
+}
+
+function vs_doctor_desc()
+{
+    return "Check server access, session, native files and game integrity.";
+}
+
+function vs_doctor_row(_label, _state, _detail)
+{
+    return {label:_label, state:_state, detail:_detail, extra:"", localOnly:""};
+}
+
+function vs_doctor_yes(_flag)
+{
+    return _flag ? "yes" : "no";
+}
+
+function vs_doctor_digests(_actual, _expected)
+{
+    return "\nObserved SHA-256\n" + (_actual == "" ? "No digest returned" : _actual)
+        + "\nExpected SHA-256\n" + _expected;
+}
+
+function vs_doctor_conflict_detail(_mod, _key, _fn)
+{
+    var registered = variable_global_exists("vml_mods") && is_struct(global.vml_mods) && struct_exists(global.vml_mods,_key);
+    return _mod + "\nRegistry entry: " + vs_doctor_yes(registered)
+        + "\n" + _fn + ": " + vs_doctor_yes(vs_online_has_fn(_fn));
+}
+
+// Bind each callback to its own row. Late responses cannot update a new scan.
+function vs_doctor_health(_ok, _body, _status)
+{
+    if (state != "WAIT") return;
+    var field = is_struct(_body) && struct_exists(_body,"ok");
+    var valid = _ok && field && _body.ok == true;
+    extra = "Expected JSON ok = true\nObserved: " + (!field ? "field missing" : (_body.ok == true ? "true" : "not true"))
+        + "\nThis endpoint checks the server database. It does not test login or WebSocket access.";
+    state = valid ? "PASS" : "FAIL";
+    detail = "GET /healthz\nHTTP " + string(_status) + "\n" + string(current_time - started) + " ms incl. queue\n\n"
+        + (valid ? "Server reports healthy." : "Check the server address and service status.");
+}
+
+function vs_doctor_session(_ok, _body, _status)
+{
+    if (state != "WAIT") return;
+    var valid = _ok && is_struct(_body) && struct_get_fallback(_body,"playerId","") != "";
+    extra += "\nPlayer ID returned: " + vs_doctor_yes(is_struct(_body) && struct_get_fallback(_body,"playerId","") != "")
+        + "\nElapsed incl. queue: " + string(current_time - started) + " ms\nThis read does not test score upload permission.";
+    var denied = _status == 401 || _status == 403;
+    state = valid ? "PASS" : (denied ? "WARN" : "N/A");
+    detail = "GET /api/v1/players/me\nHTTP " + string(_status) + "\n\n"
+        + (valid ? "Session accepted." : (denied ? "Access denied. Check Account Management." : "Could not verify session. Saved login unchanged."));
+}
+
+function vs_doctor_wanted()
+{
+    return state == "WAIT" && room == global.vs_doctor_room && current_time - started < 15000;
+}
+
+function vs_doctor_probe(_row, _path, _callback, _headers)
+{
+    _row.started = current_time;
+    vs_http_request_ex(vs_online_server_url() + _path, "GET", _headers, "",
+        method(_row, _callback), true, "", "", 10000, method(_row, vs_doctor_wanted));
+}
+
+function vs_doctor_refresh()
+{
+    doctor_page = 0;
+    doctor_text = "";
+    doctor_lines = [];
+    var enabled = variable_global_exists("op_vs_custom_server") && global.op_vs_custom_server == 1;
+    var online = enabled && vs_online_is_custom() && vs_online_server_url() != "";
+    var serviceRow = vs_doctor_row("Server", online ? "WAIT" : "N/A", online ? "Checking service..." : "Custom server inactive.");
+    var auth = vs_doctor_row("Session", "N/A", "Custom server inactive.");
+    if (online)
+    {
+        vs_doctor_probe(serviceRow, "/healthz", vs_doctor_health, {Accept:"application/json"});
+        auth.extra = "Access token present: " + vs_doctor_yes(vs_online_token() != "")
+            + "\nSaved account: " + vs_doctor_yes(vs_online_is_account()) + "\nNo token refresh requested.";
+        // Never refresh credentials, persist profile changes or start a login here.
+        if (vs_online_token() != "")
+        {
+            auth.state = "WAIT";
+            auth.detail = "Checking existing token...";
+            vs_doctor_probe(auth, "/api/v1/players/me", vs_doctor_session,
+                {Accept:"application/json", Authorization:"Bearer " + vs_online_token()});
+        }
+        else
+        {
+            auth.state = "INFO";
+            auth.detail = vs_online_is_account() ? "Saved account. No access token to verify." : "Signed out.";
+        }
+    }
+    var ws = online && vs_ws_is_open();
+    var socketInfo = "Custom server disabled. No connection attempted.";
+    if (online)
+    {
+        var socketState = vs_ws_state();
+        socketInfo = "State " + string(socketState.state) + (ws ? " / open" : (socketState.state == 1 ? " / connecting" : " / idle"))
+            + "\nSocket allocated: " + vs_doctor_yes(socketState.socket >= 0)
+            + "\nRetry pending: " + vs_doctor_yes(socketState.retryWait)
+            + "\nError recorded: " + vs_doctor_yes(socketState.lastError != "")
+            + "\nIdle is normal outside a lobby. This is a snapshot, not a connection test.";
+    }
+    var dll = program_directory + "ReplayModDependcies.dll";
+    var ver = 0;
+    try {
+        if (file_exists(dll) && replay_ext2_ensure()) ver = external_call(global.replay_ext_version);
+    } catch (_err) { ver = 0; }
+    var nativeInfo = ver > 0 ? "Interface v" + string(ver) + "\n\nVersion support\nStock audio: " + (ver >= 11 ? "yes" : "needs v11")
+        + "\nSee Replay writer for save support." : (file_exists(dll) ? "Interface unavailable." : "DLL missing.");
+    nativeInfo += "\nReplayModDependcies.dll\nFile present: " + vs_doctor_yes(file_exists(dll))
+        + "\nBase API requires v8 plus key and file dialog bindings. Stock audio hashing and background saves require v11.";
+    var writerKnown = variable_global_exists("replay_writer");
+    var writerReady = writerKnown && is_struct(global.replay_writer);
+    var writerInfo = "Required API: v11\nWriter initialized: " + vs_doctor_yes(writerReady);
+    if (writerReady)
+    {
+        var writer = global.replay_writer;
+        writerInfo += "\nQueued jobs: " + string(array_length(writer.jobs)) + "\nNative bindings";
+        var keys = ["begin_capture","chunk","submit","resolve","poll","drain","digest"];
+        for (var k = 0; k < array_length(keys); k++)
+            writerInfo += "\n" + keys[k] + ": " + (struct_get_fallback(writer,keys[k],-1) >= 0 ? "bound" : "missing");
+    }
+    else writerInfo += writerKnown ? "\nSynchronous save fallback. Check the DLL version and exports." : "\nStartup has not initialized the writer.";
+    // Query the engine even in GameMaker mode. The selected backend and
+    // the installed extension's VFS support are independent.
+    var gmAudio = global.op_use_gamemaker_audio;
+    var query = csm_audio_vfs_version();
+    var reply = "No response";
+    var reaverReady = false;
+    var reaverState = "WARN";
+    try {
+        reply = precise_audio_get_length(query);
+        reaverReady = reply == -query;
+        if (reaverReady) reaverState = "PASS";
+    } catch (_err) { reaverState = "N/A"; }
+    var decoderReady = false;
+    try { decoderReady = csm_vfs_image_ready(); } catch (_err) { decoderReady = false; }
+    var decoderInfo = "csm_vfs_image.dll\nFile present: " + vs_doctor_yes(file_exists(program_directory + "csm_vfs_image.dll"))
+        + "\nWindows runner: " + vs_doctor_yes(os_type == os_windows)
+        + "\nExpected API: 2\nObserved API: " + (variable_global_exists("csm_image_observed_version") ? string(global.csm_image_observed_version) : "unavailable");
+    if (decoderReady)
+    {
+        var decoder = csm_vfs_image_calls();
+        decoderInfo += "\nLayout bound: " + vs_doctor_yes(decoder.layout >= 0) + "\nDecode bound: " + vs_doctor_yes(decoder.decode >= 0);
+        decoderReady = decoder.layout >= 0 && decoder.decode >= 0;
+    }
+    decoderInfo += "\nRestart after replacing the DLL. No image decoded during this check.";
+    var blocker = "Could not check audio or image support.";
+    try { blocker = vs_live_block_reason(); } catch (_err) { }
+    var vfs = file_exists(program_directory + "replay_vfs.dll");
+    var expectedHash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    var actualHash = "";
+    try { if (vfs) actualHash = vs_integrity_string("abc"); } catch (_err) { actualHash = ""; }
+    var hashReady = actualHash == expectedHash;
+    var hashInfo = "replay_vfs.dll\nFile present: " + vs_doctor_yes(vfs)
+        + "\nInput: abc (3 bytes)\nFunction: replay_sha256_buffer" + vs_doctor_digests(actualHash, expectedHash);
+    var test = false;
+    var manifestInfo = "Requires replay_vfs.dll.";
+    if (vfs)
+    {
+        try {
+            var probe = vs_integrity_wire_sample();
+            test = probe.observed == probe.expected;
+            manifestInfo = "Domain: VSOL/gameplay\nThree 32-byte test values\nchart: 01 repeated\naudio: 00 repeated\nfile/背景.png: 02 repeated"
+                + vs_doctor_digests(probe.observed,probe.expected);
+            if (variable_global_exists("vs_integrity_wire_ok"))
+                manifestInfo += "\nCached gameplay check: " + (global.vs_integrity_wire_ok ? "pass" : "fail");
+        } catch (_err) { manifestInfo = "Could not compute the gameplay test digest."; }
+    }
+
+    doctor_path = vs_integrity_wad();
+    var explicitPath = false;
+    for (var i = 1; i < parameter_count(); i++)
+        if (string_lower(parameter_string(i)) == "-game") explicitPath = true;
+    doctor_digest = "";
+    doctor_can_hash = ver >= 11 && doctor_path != "" && file_exists(doctor_path);
+    var client = "Game " + string(global.version_number) + "\n";
+    client += doctor_path == "" ? "No unique WAD found." : (explicitPath ? "From -game" : "Inferred. Check filename.");
+    client += doctor_can_hash ? "\n\nConfirm to hash file.\nGame may pause for several seconds." : "\n\nHash needs a readable WAD and DLL v11+.";
+    var conflict = vs_online_conflict_why();
+    var messages = string_split(conflict, "\n\n");
+    doctor_client = vs_doctor_row("Game client", doctor_path == "" ? "WARN" : "INFO", client);
+    doctor_client.extra = "Lookup order: -game argument, data.win, then a single game-*.win.\nThe runner file picker may load a different file. Verify the name before hashing.";
+    doctor_client.localOnly = doctor_path == "" ? "" : "Selected file\n" + filename_name(doctor_path);
+    var backend = vs_doctor_row("Backend", online ? "PASS" : (enabled ? "FAIL" : "INFO"), online ? "Custom server configured." : (enabled ? "Missing server address." : "Steam selected. No probes sent."));
+    backend.extra = "Custom Server option: " + vs_doctor_yes(enabled) + "\nService and session checks use separate GET requests. Timeout: 10 s per request.";
+    if (online)
+    {
+        var host = string_split(vs_online_server_url(),"://");
+        if (array_length(host) == 2)
+        {
+            var pathParts = string_split(host[1],"/");
+            var queryParts = string_split(pathParts[0],"?");
+            var fragmentParts = string_split(queryParts[0],"#");
+            var parts = string_split(fragmentParts[0],"@");
+            backend.localOnly = "Server host\n" + parts[array_length(parts)-1];
+            backend.extra += "\nHTTPS: " + vs_doctor_yes(string_lower(host[0]) == "https");
+        }
+    }
+    var conflictInfo = conflict == "" ? "No standalone conflicts detected." : messages[array_length(messages)-1];
+    conflictInfo += "\n" + vs_doctor_conflict_detail("ReplayMod","replay_mod","replay_play_append_events")
+        + "\nreplay_is_custom_chart: " + vs_doctor_yes(vs_online_has_fn("replay_is_custom_chart"))
+        + "\n" + vs_doctor_conflict_detail("betterWP","betterWP_mod","betterWP_add_options")
+        + "\n" + vs_doctor_conflict_detail("Custom Songs","custom_song_mod","initSetting");
+    doctor_rows = [
+        backend,
+        serviceRow, auth,
+        vs_doctor_row("WebSocket", ws ? "PASS" : "INFO", socketInfo),
+        vs_doctor_row("Native DLL", ver >= 11 ? "PASS" : (ver > 0 ? "WARN" : "FAIL"), nativeInfo),
+        vs_doctor_row("Audio setting", gmAudio ? "INFO" : "PASS", "Selected: " + (gmAudio ? "GameMaker" : "Custom")
+            + "\nDownload Play needs Custom audio.\nLocal custom charts use " + (gmAudio || !reaverReady ? "GameMaker" : "Custom") + " audio."
+            + "\nWithout audio VFS support, disk charts fall back to GameMaker."),
+        vs_doctor_row("Reaver Engine", reaverState, "Audio VFS: " + (reaverReady ? "supported" : "unconfirmed")
+            + "\nprecise_audio_get_length\nQuery: " + string(query) + "\nExpected: " + string(-query) + "\nReturned: " + string(reply)
+            + "\nThe engine must return the negative query value before VSOL can send audio buffers. This probes the loaded DLL even in GameMaker mode."),
+        vs_doctor_row("Image VFS", decoderReady ? "PASS" : "WARN", decoderInfo),
+        vs_doctor_row("Download Play", blocker == "" && decoderReady ? "PASS" : "WARN",
+            "Custom selected: " + vs_doctor_yes(!gmAudio) + "\nAudio VFS: " + vs_doctor_yes(reaverReady)
+            + "\nImage VFS: " + vs_doctor_yes(decoderReady) + "\n" + (blocker != "" ? blocker :
+                (decoderReady ? "Local requirements met. Server access and individual chart downloads are separate." : "Check image bindings."))),
+        vs_doctor_capture_row(),
+        vs_doctor_playback_row(),
+        vs_doctor_row("Replay writer", writerReady ? "PASS" : (writerKnown ? "WARN" : "N/A"), writerInfo),
+        vs_doctor_row("Replay VFS", hashReady ? "PASS" : "FAIL", hashInfo),
+        vs_doctor_row("Manifest test", !vfs ? "N/A" : (test ? "PASS" : "FAIL"), manifestInfo),
+        vs_doctor_row("Mod conflicts", conflict == "" ? "PASS" : "FAIL", conflictInfo),
+        doctor_client
+    ];
+    doctor_deadline = current_time + 15000;
+}
+
+function vs_doctor_hash()
+{
+    var row = doctor_client;
+    try {
+        if (!variable_global_exists("vs_hash_file"))
+            global.vs_hash_file = external_define(program_directory + "ReplayModDependcies.dll",
+                "sha256_file", dll_cdecl, ty_string, 1, ty_string);
+        if (global.vs_hash_file >= 0) doctor_digest = external_call(global.vs_hash_file,doctor_path);
+    } catch (_err) { doctor_digest = ""; }
+    doctor_page = 0;
+    if (string_length(doctor_digest) != 64)
+    {
+        doctor_digest = "";
+        row.state = "WARN";
+        row.detail += "\nHash failed.";
+        doctor_can_hash = false;
+    }
+}
+
+function vs_doctor_copy()
+{
+    // Only fixed diagnostic text, version numbers, status codes and digest.
+    var report = "VS Online Doctor / 1\n";
+    for (var i = 0; i < array_length(doctor_rows); i++)
+    {
+        var row = doctor_rows[i];
+        report += row.label + " [" + row.state + "] " + string_replace_all(row.detail + "\n" + row.extra,"\n"," ") + "\n";
+    }
+    if (doctor_digest != "") report += "WAD SHA-256: " + doctor_digest + "\n";
+    clipboard_set_text(report);
+}
+
+function vs_doctor_step()
+{
+    if (doctor_leaving || global.transition_occuring) return;
+    if (input_check_pressed(5))
+    {
+        doctor_leaving = true;
+        vs_doctor_transition(global.vs_doctor_return);
+        return;
+    }
+    var count = array_length(doctor_rows);
+    var move = input_check_pressed(14) - input_check_pressed(13);
+    doctor_index = (doctor_index + move + count) mod count;
+    if (move != 0) doctor_page = 0;
+    else doctor_page += input_check_pressed(12) - input_check_pressed(11);
+    var busy = false;
+    for (var i = 1; i <= 2; i++)
+    {
+        var row = doctor_rows[i];
+        if (row.state != "WAIT") continue;
+        if (current_time < doctor_deadline) busy = true;
+        else
+        {
+            row.state = "N/A";
+            row.detail = "Timed out. Try again.";
+        }
+    }
+    if (keyboard_check_pressed(vk_f5) || input_check_pressed(19))
+    {
+        if (!busy) vs_doctor_refresh();
+        doctor_notice = busy ? "Checks still running" : "Checks restarted";
+        doctor_until = current_time + 1200;
+    }
+    else if (keyboard_check_pressed(ord("C")) || input_check_pressed(8))
+    {
+        vs_doctor_copy();
+        doctor_notice = "Report copied";
+        doctor_until = current_time + 1500;
+    }
+    else if (doctor_rows[doctor_index] == doctor_client && doctor_can_hash && input_check_pressed(4))
+    {
+        if (doctor_digest == "") vs_doctor_hash();
+        else
+        {
+            clipboard_set_text(doctor_digest);
+            doctor_notice = "SHA-256 copied";
+            doctor_until = current_time + 1500;
+        }
+    }
+}
+
+function vs_doctor_draw()
+{
+    draw_set_default();
+    var accent = $E5DE74;
+    vs_course_rect(0,0,320,180,$281912);
+    vs_course_rect(153,23,316,155,$402B21);
+    draw_set_color(accent);
+    draw_text(6,5,"VS ONLINE   /   DOCTOR");
+    draw_set_halign(fa_right);
+    var total = array_length(doctor_rows);
+    draw_text(314,5,doctor_until > current_time ? doctor_notice : string(doctor_index + 1) + " / " + string(total));
+    draw_set_halign(fa_left);
+    var first = clamp(doctor_index - 4, 0, max(0,total - 9));
+    for (var i = first; i < min(total,first + 9); i++)
+    {
+        var row = doctor_rows[i];
+        var yy = 25 + (i - first) * 14;
+        var selected = i == doctor_index;
+        if (selected) vs_course_rect(4,yy-1,149,yy+11,$674034);
+        draw_set_color(selected ? accent : c_white);
+        draw_text(7,yy,(selected ? "> " : "  ") + row.label);
+        draw_set_halign(fa_right);
+        draw_set_color(row.state == "FAIL" ? $8381FF : (row.state == "WARN" ? $76D6FF : (row.state == "PASS" ? accent : $D5BCAB)));
+        draw_text(145,yy,row.state);
+        draw_set_halign(fa_left);
+    }
+    var focus = doctor_rows[doctor_index];
+    draw_set_color(accent);
+    draw_text(159,28,focus.label);
+    draw_set_color(c_white);
+    var body = focus.detail;
+    if (focus == doctor_client && doctor_digest != "")
+        body = "SHA-256\n" + doctor_digest + "\nConfirm to copy hash.\nGame " + string(global.version_number);
+    if (focus.localOnly != "") body += "\n" + focus.localOnly;
+    if (focus.extra != "") body += "\n" + focus.extra;
+    // Measure with the active game font. Async replies can change the page count.
+    if (body != doctor_text)
+    {
+        doctor_text = body;
+        doctor_lines = vs_courses_wrap(body,150);
+    }
+    var pageSize = 8;
+    var pages = max(1,ceil(array_length(doctor_lines) / pageSize));
+    doctor_page = clamp(doctor_page,0,pages - 1);
+    var offsetLine = doctor_page * pageSize;
+    for (var j = 0; j < pageSize && offsetLine + j < array_length(doctor_lines); j++)
+        draw_text(159,43+j*11,doctor_lines[offsetLine+j]);
+    draw_set_color(accent);
+    if (pages > 1)
+    {
+        draw_set_halign(fa_center);
+        draw_text(234,140,(doctor_page > 0 ? "<  " : "") + string(doctor_page+1) + " / " + string(pages) + (doctor_page+1 < pages ? "  >" : ""));
+        draw_set_halign(fa_left);
+    }
+    draw_text(6,163,"Up/Down Row   Left/Right Page   F5 Retry   C Copy   Esc Back");
+    draw_set_default();
 }

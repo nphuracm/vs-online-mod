@@ -217,7 +217,7 @@ function vs_lobby_start_queued_song(_song)
             + " chart=" + vs_online_queue_chart_id(_song));
     global.started_song = false;
     var opts = { clear_room: scene_multiplayer_lobby, results_room: scene_multiplayer_waiting_room,
-        start_sound: vs_online_start_sound(), song: playSong };
+        start_sound: vs_online_start_sound(), song: playSong, skip_intro: blind };
     if (live != undefined) vs_live_start(live, opts);
     else start_song(sid, diff, opts);
     if (!global.started_song)

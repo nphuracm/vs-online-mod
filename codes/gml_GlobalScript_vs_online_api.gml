@@ -711,7 +711,8 @@ function vs_http_prune_obsolete(_queue)
 function vs_http_tick()
 {
     if (!variable_global_exists("vs_http_cur")) return;
-    if (global.vs_http_hold_until > 0 && current_time >= global.vs_http_hold_until)
+    var released = global.vs_http_hold_until > 0 && current_time >= global.vs_http_hold_until;
+    if (released)
     {
         global.vs_http_hold_until = 0;
         array_insert(global.vs_http_q, 0, global.vs_http_held);
@@ -723,7 +724,9 @@ function vs_http_tick()
         show_debug_message("VS Online: HTTP timeout " + string(job.method) + " " + string(job.url));
         vs_http_complete(job, false, "", -1);
     }
-    else if (job == undefined && !vs_auth_device_flow_active() && global.vs_http_hold_until == 0 && array_length(global.vs_http_q) > 0)
+    // Give a released OAuth poll one chance to restart during device login.
+    // The pump still gates ordinary traffic without rescanning it every frame.
+    else if (job == undefined && (released || !vs_auth_device_flow_active()) && global.vs_http_hold_until == 0 && array_length(global.vs_http_q) > 0)
         vs_http_pump();
 }
 

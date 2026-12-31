@@ -7,6 +7,10 @@ function replay_play_active() {
 }
 
 function replay_play_start(_r, _policy) {
+    global.vs_doctor_play = {
+        steps:0, active_us:0, schedules:0, gauge_calls:0,
+        results_created:false, results_steps:0, ended:false
+    };
     global.replay_play_replay = _r;
     global.replay_slots = 0;
     global.replay_lanes = 0;
@@ -157,6 +161,7 @@ function replay_present_audio(_stopped, _speed) {
 }
 
 function replay_schedule(_delta) {
+    global.vs_doctor_play.schedules++;
     var _s = global.replay_run;
     var _r = global.replay_play_replay;
     if (_s.finished) return;
@@ -244,6 +249,7 @@ function replay_results_snapshot(_r, _s) {
 
 /// Called in o_2023results before any stock record, unlock, reward or upload code.
 function replay_results_create(_lead) {
+    if (variable_global_exists("vs_doctor_play")) global.vs_doctor_play.results_created = true;
     var _v = replay_view;
     var _r = _v.result;
     enabled = true;
@@ -281,6 +287,7 @@ function replay_results_create(_lead) {
 }
 
 function replay_results_step() {
+    if (variable_global_exists("vs_doctor_play")) global.vs_doctor_play.results_steps++;
     if (enabled && (input_check_pressed(4) || input_check_pressed(5))) {
         enabled = false;
         call_cancel(music_callback);

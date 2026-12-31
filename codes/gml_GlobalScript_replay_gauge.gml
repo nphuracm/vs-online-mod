@@ -126,6 +126,7 @@ function replay_course_hp(_hp) {
 }
 
 function replay_gauge_judge(_grade, _soft) {
+    global.vs_doctor_play.gauge_calls++;
     var _s = global.replay_run;
     var _g = _s.gauge;
     switch (_g.model) {

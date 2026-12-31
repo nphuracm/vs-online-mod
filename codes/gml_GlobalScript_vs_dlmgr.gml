@@ -42,11 +42,14 @@ function vs_dlmgr_list(_query, _page, _kind, _on_done)
         var path = "/api/v1/songs";
         if (kind == 2) path = "/api/v1/shatters";
         else if (kind == 3) path = "/api/v1/packs";
+        else if (kind == 4) path = "/api/v1/stories";
         var url = path + "?page=" + string(max(global.vs_dlmgr_cb.page, 1)) + "&size=100";
         var q = global.vs_dlmgr_cb.query;
         if (q != undefined && q != "")
         {
-            if (kind == 0 && string_copy(q, 1, 3) == "id:" && string_length(q) > 3)
+            if (kind == 4 && string_copy(q, 1, 3) == "id:" && string_length(q) > 3)
+                url = path + "/" + vs_online_url_encode(string_delete(q, 1, 3));
+            else if (kind == 0 && string_copy(q, 1, 3) == "id:" && string_length(q) > 3)
                 url += "&chartId=" + vs_online_url_encode(string_delete(q, 1, 3));
             else
                 url += "&q=" + vs_online_url_encode(q);
@@ -59,7 +62,7 @@ function vs_dlmgr_list(_query, _page, _kind, _on_done)
         {
             var cb = global.vs_dlmgr_cb.on_done;
             global.vs_dlmgr_cb.on_done = undefined;
-            if (cb != undefined) { cb(_ok, _data); }
+            if (cb != undefined) { cb(_ok, _data, _status); }
         });
     });
 }

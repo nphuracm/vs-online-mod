@@ -204,6 +204,12 @@ function vs_evidence_resume(_msg)
     var _tx = global.replay_tx;
     if (!is_struct(_tx) || _tx.source != _ctx.recording || !replay_uint(_msg.first, _tx.source.frames)) return;
     vs_lobby_log("Spectator: resume round=" + string(_msg.roundId) + " first=" + string(_msg.first) + " sealed=" + string(_msg.sealed));
+    // Older relays only request continuation after accepting a header.
+    if (struct_get_fallback(_msg, "needHeader", false))
+    {
+        vs_evidence_stream_reset();
+        return;
+    }
     _tx.hello = true;
     _tx.next_frame = _msg.first;
     _tx.finished = _msg.sealed;

@@ -56,7 +56,7 @@ function vs_course_queue_result(_run)
 function vs_course_outbox_state()
 {
     if (!variable_global_exists("vs_course_outbox"))
-        global.vs_course_outbox = { busy: false, nextCheck: 0, backoff: {}, last: undefined };
+        global.vs_course_outbox = { busy: false, nextCheck: 0, backoff: {}, last: undefined, scanKey: "", scanOffset: 0 };
     return global.vs_course_outbox;
 }
 
@@ -72,7 +72,16 @@ function vs_course_outbox_tick()
     var server = vs_online_server_url();
     var player = vs_online_player_id();
     var key = vs_course_outbox_key(server, player);
+    if (state.scanKey != key)
+    {
+        state.scanKey = key;
+        state.scanOffset = 0;
+    }
+    // Reopen the shared file search each tick. Skip names only, keeping
+    // JSON reads bounded even when the first page contains unusable files.
     var rel = file_find_first("vsol-course-outbox/" + key + "-*.json", 0);
+    for (var skip = 0; skip < state.scanOffset && rel != ""; skip++)
+        rel = file_find_next();
     var paths = [];
     while (rel != "" && array_length(paths) < 128)
     {
@@ -80,6 +89,8 @@ function vs_course_outbox_tick()
         rel = file_find_next();
     }
     file_find_close();
+    // A changed directory can move entries across pages. Wrap at EOF.
+    state.scanOffset = rel == "" ? 0 : state.scanOffset + array_length(paths);
     for (var i = 0; i < array_length(paths); i++)
     {
         var path = paths[i];

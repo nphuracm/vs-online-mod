@@ -79,7 +79,7 @@ function vs_dlbr_open_from_lobby()
     vs_media_pause_lobby();
 }
 
-function vs_dlbr_open_browser()
+function vs_dlbr_open_browser(_resume = undefined)
 {
     vs_dlbr_session_bump();
     vs_media_cancel();
@@ -96,6 +96,15 @@ function vs_dlbr_open_browser()
             do_draw = method(id, vs_dlbr_draw);
             do_destroy = method(id, vs_dlbr_on_close);
             session = vs_dlbr_session_now();
+            if (is_struct(_resume))
+            {
+                catalog = 4;
+                query = _resume.query;
+                page = _resume.page;
+                sel = _resume.sel;
+                note = _resume.note;
+                story_selection = _resume.storyId;
+            }
             vs_dlbr_fetch_page();
         }
     }
@@ -219,6 +228,12 @@ function vs_dlbr_row_all_index(_chartId)
 
 function vs_dlbr_apply_filter()
 {
+    if (catalog == 4)
+    {
+        rows = rows_all;
+        sel = clamp(sel, 0, max(0, array_length(rows) - 1));
+        return;
+    }
     var arr = [];
     var n = array_length(rows_all);
     var i = 0;
@@ -270,6 +285,12 @@ function vs_dlbr_row_audio(_r)
 
 function vs_dlbr_selected_refresh()
 {
+    if (view == 0 && catalog == 4)
+    {
+        if (array_length(rows) == 0) vs_dlbr_set_status("No stories found. TAB: Search or enter id:StoryID");
+        else vs_dlbr_set_status(rows[sel].id + "  " + rows[sel].summary);
+        return;
+    }
     if (array_length(rows) == 0)
     {
         vs_dlbr_set_status(view == 0 ? "No charts match the current filter/page." : "No local charts in Custom Songs/.");
@@ -288,7 +309,7 @@ function vs_dlbr_selected_refresh()
 
 function vs_dlbr_maybe_check_selected()
 {
-    if (view != 0 || checking || updating || loading || check_all) return;
+    if (view != 0 || catalog == 4 || checking || updating || loading || check_all) return;
     if (array_length(rows) == 0) return;
     var r = rows[sel];
     if (!r.downloaded || r.checked) return;
@@ -315,6 +336,7 @@ function vs_dlbr_page_url(_r)
     var sid = "";
     if (variable_struct_exists(_r, "id") && _r.id != "") sid = string(_r.id);
     if (sid == "") return "";
+    if (struct_get_fallback(_r, "kind", 0) == 4) return vs_online_frontend_url() + "/stories/" + vs_online_url_encode(sid);
     var path = "/songs/";
     if (variable_struct_exists(_r, "kind") && _r.kind == 2) path = "/shatters/";
     else if (variable_struct_exists(_r, "kind") && _r.kind == 3) path = "/packs/";
@@ -353,7 +375,7 @@ function vs_dlbr_open_page()
 
 function vs_dlbr_media_keys()
 {
-    if (keyboard_check_pressed(ord("P")))
+    if (catalog != 4 && keyboard_check_pressed(ord("P")))
     {
         vs_dlbr_toggle_preview_auto();
         return true;
@@ -393,12 +415,12 @@ function vs_dlbr_fetch_page()
         return;
     }
     vs_dlbr_set_status(query == ""
-        ? ((catalog == 3) ? "Loading packs..." : "Loading charts...")
+        ? (catalog == 4 ? "Loading stories..." : ((catalog == 3) ? "Loading packs..." : "Loading charts..."))
         : "Search: \"" + query + "\" ...");
     vs_dlmgr_list(query, page, catalog, method(self, vs_dlbr_on_list));
 }
 
-function vs_dlbr_on_list(_ok, _data)
+function vs_dlbr_on_list(_ok, _data, _status = 0)
 {
     if (!vs_dlbr_self_ok()) return;
     loading = false;
@@ -407,7 +429,12 @@ function vs_dlbr_on_list(_ok, _data)
         var arr = [];
         var items = [];
         var packMode = false;
-        if (variable_struct_exists(_data, "packs") && is_array(_data.packs))
+        if (catalog == 4)
+        {
+            if (struct_exists(_data, "story")) items = [_data.story];
+            else if (struct_exists(_data, "stories") && is_array(_data.stories)) items = _data.stories;
+        }
+        else if (variable_struct_exists(_data, "packs") && is_array(_data.packs))
         {
             items = _data.packs;
             packMode = true;
@@ -419,9 +446,18 @@ function vs_dlbr_on_list(_ok, _data)
         var i = 0;
         repeat (array_length(items))
         {
-            array_push(arr, packMode ? vs_dlbr_build_pack_row(items[i]) : vs_dlbr_build_row(items[i]));
+            if (catalog == 4)
+            {
+                var episode = items[i];
+                if (variable_instance_exists(id, "story_selection") && episode.id == story_selection) sel = i;
+                array_push(arr, { kind: 4, marker: "S", id: episode.id, name: episode.title,
+                    artist: episode.author, summary: episode.language + " " + episode.description,
+                    chartCount: 0, hasBackstage: false });
+            }
+            else array_push(arr, packMode ? vs_dlbr_build_pack_row(items[i]) : vs_dlbr_build_row(items[i]));
             i++;
         }
+        story_selection = "";
         rows_all = arr;
     }
     else
@@ -430,7 +466,9 @@ function vs_dlbr_on_list(_ok, _data)
         maxpage = 1;
         rows_all = [];
         vs_dlbr_apply_filter();
-        vs_dlbr_set_status("Could not reach the server. Press R to retry, ESC to close.");
+        vs_dlbr_set_status(catalog == 4 && _status == 404
+            ? "Story not available. Check the ID and your access."
+            : "Could not reach the server. Press R to retry, ESC to close.");
         return;
     }
     vs_dlbr_apply_filter();
@@ -459,6 +497,8 @@ function vs_dlbr_on_pack_check(_ok, _need)
 {
     if (!vs_dlbr_self_ok()) return;
     checking = false;
+    // An earlier chart check may finish after switching to standalone stories.
+    if (catalog == 4) return;
     var n = array_length(rows_all);
     var i = 0;
     repeat (n)
@@ -503,6 +543,8 @@ function vs_dlbr_on_check(_ok, _need)
 {
     if (!vs_dlbr_self_ok()) return;
     checking = false;
+    // An earlier chart check may finish after switching to standalone stories.
+    if (catalog == 4) return;
     var n = array_length(rows_all);
     var i = 0;
     repeat (n)
@@ -749,6 +791,17 @@ function vs_dlbr_set_catalog(_c)
     vs_dlbr_close_detail();
     vs_media_stop_preview();
     view = 0;
+    if (catalog == 4 || _c == 4)
+    {
+        query = "";
+        filter = 0;
+        check_all = false;
+        enter_act = false;
+        note = "";
+        rows = [];
+        rows_all = [];
+        vs_media_cancel();
+    }
     catalog = _c;
     page = 1;
     sel = 0;
@@ -757,7 +810,7 @@ function vs_dlbr_set_catalog(_c)
 
 function vs_dlbr_cycle_catalog()
 {
-    vs_dlbr_set_catalog((catalog + 1) % 4);
+    vs_dlbr_set_catalog((catalog + 1) % (global.vs_dlbr_from_lobby ? 4 : 5));
 }
 
 function vs_dlbr_catalog_key()
@@ -780,6 +833,11 @@ function vs_dlbr_catalog_key()
     if (keyboard_check_pressed(ord("3")))
     {
         vs_dlbr_set_catalog(2);
+        return true;
+    }
+    if (!global.vs_dlbr_from_lobby && keyboard_check_pressed(ord("5")))
+    {
+        vs_dlbr_set_catalog(4);
         return true;
     }
     if (keyboard_check_pressed(ord("4")))
@@ -934,6 +992,11 @@ function vs_dlbr_step()
     vs_media_poll();
     started++;
     if (vs_song_preflight_busy()) return;
+    if (vs_story_busy())
+    {
+        if (keyboard_check_pressed(vk_escape) || input_check_pressed(5)) vs_story_cancel();
+        return;
+    }
     if (backup_count > 0 && !updating)
     {
         if (keyboard_check_pressed(vk_escape) || keyboard_check_pressed(vk_enter) || input_check_pressed(4) || input_check_pressed(5))
@@ -1077,21 +1140,26 @@ function vs_dlbr_step()
             searching = true;
             keyboard_string = query;
         }
-        else if (keyboard_check_pressed(ord("F")))
+        else if (catalog != 4 && keyboard_check_pressed(ord("F")))
         {
             vs_dlbr_cycle_filter();
         }
-        else if (keyboard_check_pressed(ord("K")))
+        else if (catalog != 4 && keyboard_check_pressed(ord("K")))
         {
             vs_dlbr_check_all_rows();
         }
-        else if (keyboard_check_pressed(ord("G")))
+        else if (catalog != 4 && keyboard_check_pressed(ord("G")))
         {
             vs_dlbr_batch_update();
         }
         else if (keyboard_check_pressed(vk_enter) || keyboard_check_pressed(vk_space))
         {
-            vs_dlbr_open_detail(rows[sel], false);
+            if (catalog == 4)
+            {
+                var state = { query: query, page: page, sel: sel, storyId: rows[sel].id, note: "", browser: id };
+                vs_story_play(state.storyId, { browser: id, on_done: method(state, vs_dlbr_story_done) });
+            }
+            else vs_dlbr_open_detail(rows[sel], false);
         }
         else if (keyboard_check_pressed(ord("V")))
         {
@@ -1218,7 +1286,7 @@ function vs_dlbr_draw(_snapshot = undefined)
     if (n == 0)
     {
         draw_set_color(c_white);
-        draw_text(bx + 8, listTop + 6, vs_dlbr_clip_text((view == 0) ? "No charts match." : "No custom charts.", bw - 16));
+        draw_text(bx + 8, listTop + 6, vs_dlbr_clip_text((view == 0) ? (catalog == 4 ? "No stories match." : "No charts match.") : "No custom charts.", bw - 16));
     }
     else
     {
@@ -1237,6 +1305,7 @@ function vs_dlbr_draw(_snapshot = undefined)
 
     if (detail_open) vs_dlbr_draw_detail(_snapshot);
     if (_snapshot != undefined) return;
+    if (vs_story_busy()) vs_dlbr_draw_live_prompt("Loading story " + string(floor(vs_story_progress() * 100)) + "%", "ESC: Cancel");
     if (updating) vs_dlbr_draw_dl_popup();
     if (searching) vs_dlbr_draw_search();
     if (backup_count > 0 && !updating) vs_dlbr_draw_live_prompt("Local chart files backed up", "Check Custom Songs/.vsolbak");
@@ -1401,6 +1470,15 @@ function vs_dlbr_draw_hints(_x, _y, _w, _snapshot = undefined)
         vs_dlbr_draw_keychip(_x, _y, "ESC", "back", right);
         return;
     }
+    if (view == 0 && catalog == 4)
+    {
+        _x = vs_dlbr_draw_keychip(_x, _y, "ENTER", "read", right);
+        _x = vs_dlbr_draw_keychip(_x, _y, "TAB", "find", right);
+        _x = vs_dlbr_draw_keychip(_x, _y, "T", "cat", right);
+        _x = vs_dlbr_draw_keychip(_x, _y, "W", "web", right);
+        vs_dlbr_draw_keychip(_x, _y, "ESC", "back", right);
+        return;
+    }
     _x = vs_dlbr_draw_keychip(_x, _y, "ENTER", "open", right);
     _x = vs_dlbr_draw_keychip(_x, _y, "TAB", "find", right);
     if (view == 0)
@@ -1417,11 +1495,12 @@ function vs_dlbr_draw_hints(_x, _y, _w, _snapshot = undefined)
 function vs_dlbr_draw_tabs(_x, _y, _w, _snapshot = undefined)
 {
     var names = _snapshot == undefined ? ["SONG", "BACK", "SHTR", "PACK", "LOC"] : _snapshot.tabs;
+    if (_snapshot == undefined && !global.vs_dlbr_from_lobby) names = ["SONG", "BACK", "SHTR", "PACK", "STORY", "LOC"];
     var tx = _x;
     var i = 0;
-    repeat (5)
+    repeat (array_length(names))
     {
-        var on = (i == 4) ? (view == 1) : (view == 0 && catalog == i);
+        var on = (i == array_length(names) - 1) ? (view == 1) : (view == 0 && catalog == i);
         var lab = names[i];
         var tw = string_width(lab) + 8;
         if (tx + tw > _x + _w) break;
@@ -1451,7 +1530,7 @@ function vs_dlbr_draw_search()
     draw_set_font(fnt_monacovs);
     draw_set_halign(fa_left);
     draw_set_color(c_white);
-    draw_text(px + 8, py + 3, (view != 1 && catalog == 0) ? "Search or enter id:ChartID" : "Search");
+    draw_text(px + 8, py + 3, (view == 0 && catalog == 4) ? "Search or enter id:StoryID" : ((view != 1 && catalog == 0) ? "Search or enter id:ChartID" : "Search"));
     draw_set_font(global.default_font);
     draw_set_color(c_lime);
     draw_text(px + 8, py + 18, vs_dlbr_clip_text(query + "_", pw - 16));
@@ -2798,4 +2877,16 @@ function vs_dlbr_draw_detail(_snapshot = undefined)
         used += bww + 4;
         i++;
     }
+}
+
+function vs_dlbr_story_done(_status, _why)
+{
+    if (instance_exists(browser))
+    {
+        browser.status = _why == "" ? "Story cancelled." : _why;
+        return;
+    }
+    if (room != scene_mainmenu) return;
+    note = _why;
+    global.vs_story_resume = self;
 }

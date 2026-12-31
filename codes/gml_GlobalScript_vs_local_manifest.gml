@@ -230,11 +230,19 @@ function vs_integrity_manifest(_entry,_diff,_live,_source,_identity) {
     return {version:1,files:_files,digest:_digest};
 }
 
+function vs_integrity_wire_sample() {
+    var _test = {chart:string_repeat("01",32),audio:string_repeat("00",32)};
+    variable_struct_set(_test,"file/背景.png",string_repeat("02",32));
+    return {
+        observed: vs_integrity_digest(_test),
+        expected: "d4f452c916cc59e6e489b0e9dbf00a00c0c62eab6ae744f4687ecd4e836e52a0"
+    };
+}
+
 function vs_integrity_wire_ready() {
     if (!variable_global_exists("vs_integrity_wire_ok")) {
-        var _test = {chart:string_repeat("01",32),audio:string_repeat("00",32)};
-        variable_struct_set(_test,"file/背景.png",string_repeat("02",32));
-        global.vs_integrity_wire_ok = vs_integrity_digest(_test) == "d4f452c916cc59e6e489b0e9dbf00a00c0c62eab6ae744f4687ecd4e836e52a0";
+        var sample = vs_integrity_wire_sample();
+        global.vs_integrity_wire_ok = sample.observed == sample.expected;
         if (!global.vs_integrity_wire_ok) show_debug_message("Integrity: SHA-256 manifest self-test failed");
     }
     return global.vs_integrity_wire_ok;

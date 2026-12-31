@@ -10,7 +10,8 @@ function csm_vfs_image_calls()
     try
     {
         var version = external_define(dll, "csm_vfs_image_version", dll_cdecl, ty_real, 0);
-        if (external_call(version) == 2)
+        global.csm_image_observed_version = external_call(version);
+        if (global.csm_image_observed_version == 2)
             api = {
                 layout: external_define(dll, "csm_vfs_image_layout", dll_cdecl, ty_real, 2, ty_real, ty_real),
                 decode: external_define(dll, "csm_vfs_image_decode", dll_cdecl, ty_real, 4, ty_real, ty_real, ty_real, ty_real)

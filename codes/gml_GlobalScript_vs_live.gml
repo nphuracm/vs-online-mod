@@ -162,35 +162,64 @@ function vs_live_fetch(_id, _cid, _diff, _revision, _origin, _context, _done)
 // Every mount checks song access. Round mounts also check membership.
 function vs_live_mount(_path, _expected, _origin, _context, _done)
 {
-    if (vs_live_block_reason() != "" || vs_live_session() != undefined) return false;
+    if (vs_live_block_reason() != "" || vs_live_session() != undefined || vs_story_busy()) return false;
     var path = _path;
     if (is_struct(_expected))
         path += "?difficulty=" + string_lower(_expected.difficulty)
             + "&revision=" + vs_online_url_encode(_expected.revision) + "&mount=1";
     if (_origin == "script") path += "&mode=script";
     path += (string_pos("?", path) > 0 ? "&" : "?") + "archive=1";
-    var run = { recipient: "", sid: "", cid: "", diff: "", slot: -1, revision: "", origin: _origin,
-        path: _path, expected: _expected, ranked: _origin == "menu" || _origin == "wp",
-        account: vs_online_player_id(), server: vs_online_server_url(),
+    var run = { sid: "", cid: "", diff: "", slot: -1, revision: "", origin: _origin,
+        expected: _expected, ranked: _origin == "menu" || _origin == "wp",
         context: _context, done: _done, phase: "staging", audio_name: "",
-        duration: 0, playbackBpm: 120, chart: undefined, source: new CsmMemoryChartSource(), cursor: 0, chunkOffset: 0, chunkBuffer: -1, received: 0,
-        manifest: undefined, jacket: -1, record: undefined,
+        duration: 0, playbackBpm: 120, chart: undefined, jacket: -1, record: undefined,
         song: undefined, sha: "", noteCount: 0, install: false, restart: false, failedLaunch: false, returnRoom: room };
+    vs_mount_begin(run, _path, vs_live_session, vs_live_stage, vs_live_finish_fetch);
     global.vs_live_run = run;
     vs_songstore_log("Download Play: mount requested origin=" + string(_origin) + " pinned=" + string(is_struct(_expected)));
     vs_live_get(run, path, vs_live_fetch_done);
     return true;
 }
 
+// Shared Download Play transfer. The consumer owns the sealed CSM source.
 function vs_live_request_wanted()
 {
-    return vs_live_session() == self && account == vs_online_player_id() && server == vs_online_server_url();
+    return self.mountSession() == self && account == vs_online_player_id() && server == vs_online_server_url();
 }
 
 function vs_live_get(_run, _path, _done)
 {
     vs_http_request_path(_path, true, "GET", { Accept: "application/json" }, "", method(_run, _done), true, "", 90000,
         method(_run, vs_live_request_wanted));
+}
+
+function vs_mount_begin(_run, _path, _session, _stage, _finish)
+{
+    _run.path = _path;
+    _run.account = vs_online_player_id();
+    _run.server = vs_online_server_url();
+    _run.source = new CsmMemoryChartSource();
+    _run.recipient = "";
+    _run.cursor = 0;
+    _run.chunkOffset = 0;
+    _run.chunkBuffer = -1;
+    _run.received = 0;
+    _run.manifest = undefined;
+    _run.mountSession = _session;
+    _run.mountStage = _stage;
+    _run.mountFinish = _finish;
+}
+
+function vs_mount_release(_run)
+{
+    vs_archive_release(_run);
+    var pending = struct_get_fallback(_run, "chunkBuffer", -1);
+    if (pending >= 0 && buffer_exists(pending)) buffer_delete(pending);
+    _run.chunkBuffer = -1;
+    _run.manifest = undefined;
+    var source = struct_get_fallback(_run, "source", undefined);
+    if (is_struct(source)) source.close();
+    _run.source = undefined;
 }
 
 function vs_live_finish_fetch(_run, _why)
@@ -241,27 +270,33 @@ function vs_live_fetch_done(_ok, _data, _status)
         vs_live_finish_fetch(run, "Song revision does not match.");
         return;
     }
+    run.batchQuery = "&difficulty=" + string_lower(run.diff) + (run.origin == "script" ? "&mode=script" : "");
+    vs_mount_manifest(run, _data);
+}
+
+function vs_mount_manifest(run, _data)
+{
     if (!struct_exists(_data, "mountCount"))
     {
-        vs_live_finish_fetch(run, "This server needs the Download Play folder update.");
+        run.mountFinish(run, "This server needs the Download Play folder update.");
         return;
     }
     if (!(_data.mountCount >= 1 && _data.mountCount <= 4096 && floor(_data.mountCount) == _data.mountCount))
     {
-        vs_live_finish_fetch(run, "Invalid Download Play folder manifest.");
+        run.mountFinish(run, "Invalid Download Play folder manifest.");
         return;
     }
     var why = "Invalid Download Play folder manifest.";
     try { why = vs_live_check_manifest(_data); }
     catch (_e) { vs_csm_play_log("Download Play manifest: " + string(_e)); }
-    if (why != "") { vs_live_finish_fetch(run, why); return; }
+    if (why != "") { run.mountFinish(run, why); return; }
     vs_songstore_log("Download Play: manifest verified files=" + string(_data.mountCount) + " bytes=" + string(_data.mountBytes));
     var archive_version = struct_get_fallback(_data, "archiveVersion", 0);
     if (archive_version != 0)
     {
         if (archive_version != 1 || !vs_archive_begin(run, struct_get_fallback(_data, "recipientEncoding", "") == "hex"))
         {
-            vs_live_finish_fetch(run, "Update VS Online and install vsol_archive.dll to play this chart.");
+            run.mountFinish(run, "Update VS Online and install vsol_archive.dll to play this folder.");
             return;
         }
     }
@@ -284,9 +319,9 @@ function vs_live_transfer_label(_run)
 
 function vs_live_fetch_files(_run)
 {
-    var request = _run.path + "/files?revision=" + vs_online_url_encode(_run.revision) + "&difficulty=" + string_lower(_run.diff) + "&cursor=" + string(_run.cursor)
+    var request = _run.path + "/files?revision=" + vs_online_url_encode(_run.revision) + "&cursor=" + string(_run.cursor)
         + "&offset=" + string(_run.chunkOffset) + "&size=" + string(_run.manifest.entries[_run.cursor].size);
-    if (_run.origin == "script") request += "&mode=script";
+    request += _run.batchQuery;
     if (_run.recipient != "") request += "&archive=1&recipient=" + vs_online_url_encode(_run.recipient);
     vs_live_get(_run, request, vs_live_files_done);
 }
@@ -294,20 +329,20 @@ function vs_live_fetch_files(_run)
 function vs_live_files_done(_ok, _data, _status)
 {
     var run = self;
-    if (vs_live_session() != run) return;
+    if (run.mountSession() != run) return;
     if (!_ok) vs_songstore_log("Download Play: file HTTP failure status=" + string(_status) + " index=" + string(run.cursor));
-    if (!_ok) { vs_live_finish_fetch(run, vs_live_http_why(_data, "Could not fetch the Download Play files.")); return; }
+    if (!_ok) { run.mountFinish(run, vs_live_http_why(_data, "Could not fetch the Download Play files.")); return; }
     var why = "Invalid Download Play folder response.";
     try { why = vs_live_mount_batch(run, _data); }
     catch (_e) { vs_csm_play_log("Download Play folder: " + string(_e)); }
     if (why != "") vs_songstore_log("Download Play: batch rejected index=" + string(run.cursor));
-    if (why != "") { vs_live_finish_fetch(run, why); return; }
+    if (why != "") { run.mountFinish(run, why); return; }
     if (run.cursor < run.manifest.mountCount) { vs_live_fetch_files(run); return; }
-    why = "Could not open the Download Play chart.";
-    try { if (run.source.seal()) why = vs_live_stage(run, run.manifest); }
+    why = "Could not open the Download Play folder.";
+    try { if (run.source.seal()) why = run.mountStage(run, run.manifest); }
     catch (_e) { vs_csm_play_log("Download Play stage: " + string(_e)); }
     run.manifest = undefined;
-    vs_live_finish_fetch(run, why);
+    run.mountFinish(run, why);
 }
 
 function vs_live_check_manifest(_data)
@@ -337,7 +372,7 @@ function vs_live_check_manifest(_data)
             parent = vs_songstore_parent(leaf);
         }
         total += file.size;
-        if (total > 268435456) return "The song folder exceeds the Download Play memory limit.";
+        if (total > 268435456) return "The folder exceeds the Download Play memory limit.";
     }
     if (!vs_integrity_distribution({files:entries,distributionDigest:struct_get_fallback(_data,"distributionDigest","")}))
     {
@@ -448,7 +483,7 @@ function vs_live_read_batch(_run, _data, _packed, _length)
             else
             {
                 if (_run.chunkBuffer < 0) _run.chunkBuffer = buffer_create(want.size, buffer_fixed, 1);
-                if (!buffer_exists(_run.chunkBuffer)) { buffer_delete(part); return "Not enough memory for this chart."; }
+                if (!buffer_exists(_run.chunkBuffer)) { buffer_delete(part); return "Not enough memory for this folder."; }
                 buffer_copy(part, 0, bytes, _run.chunkBuffer, _run.chunkOffset);
                 buffer_delete(part);
             }
@@ -643,18 +678,10 @@ function vs_live_drop_media(_run)
         csm_audio_release();
         _run.audio_name = "";
     }
-    var pending = struct_get_fallback(_run, "chunkBuffer", -1);
-    if (pending >= 0 && buffer_exists(pending)) buffer_delete(pending);
-    _run.chunkBuffer = -1;
-    _run.manifest = undefined;
     _run.chart = undefined;
     var source = struct_get_fallback(_run, "source", undefined);
-    if (is_struct(source))
-    {
-        if (csm_chart_active(_run.cid) == source) csm_chart_clear_source();
-        source.close();
-        _run.source = undefined;
-    }
+    if (is_struct(source) && csm_chart_active(_run.cid) == source) csm_chart_clear_source();
+    vs_mount_release(_run);
 }
 
 function vs_live_discard()

@@ -896,6 +896,7 @@ function vs_tournament_wp_start_round()
     var requestId = sha1_string_utf8(st.code + ":" + vs_tournament_wp_round_id(round) + ":" + st.localPlayerId);
     st.launchGeneration = struct_get_fallback(st, "launchGeneration", 0) + 1;
     var launchGeneration = st.launchGeneration;
+    var blind = struct_get_fallback(round, "blind", false);
     global.started_song = false;
     if (!vs_tournament_wp_is_stock(round))
     {
@@ -914,7 +915,7 @@ function vs_tournament_wp_start_round()
         // to the lobby skipped the screen, the result submission and the round
         // transition, so the match stayed in_progress forever.
         var opts = { clear_room: scene_multiplayer_lobby, results_room: scene_multiplayer_waiting_room,
-            start_sound: vs_online_start_sound(), song: staged.song };
+            start_sound: vs_online_start_sound(), song: staged.song, skip_intro: blind };
         var link = vs_tournament_link();
         if (is_struct(link))
         {
@@ -953,7 +954,7 @@ function vs_tournament_wp_start_round()
         startedAt: current_time, requestId: requestId, launchGeneration: launchGeneration };
     vs_tournament_wp_options_apply(match);
     start_song(sid, diffSlot, { clear_room: scene_multiplayer_lobby, results_room: scene_multiplayer_waiting_room,
-        start_sound: vs_online_start_sound(), song: global.song_list[sid] });
+        start_sound: vs_online_start_sound(), song: global.song_list[sid], skip_intro: blind });
     if (!global.started_song)
     {
         global.vs_tournament_wp_playing = undefined;

@@ -40,9 +40,21 @@
 | 选项 | 作用 |
 |---|---|
 | Custom Server | 总开关（Steam / 自定义服务器） |
-| **Account Status** | 只读显示当前状态：账号/邮箱、游客提示、服务器在线/离线（描述栏实时更新） |
-| **Log In** | 打开账号面板走设备流登录（显示 8 位 `user_code` + `verification_uri`，浏览器确认后自动轮询换取 token） |
-| **Log Out** | 退出登录，回落到游客 |
+| Use Legacy Worldcross Lobby | 使用旧版大厅入口 |
+| Account Management | 查看账号状态、通过设备流登录或退出登录 |
+| Doctor | 检查服务器、会话、WebSocket、原生组件、清单摘要和游戏数据文件 |
+
+Doctor 中用上下键选择检查项，左右键翻阅详情，F5 重新检查，C 复制诊断报告，Esc 返回。详情会列出检测依据，例如 Reaver Engine 的查询值与返回值、摘要测试的输入和实际与预期 SHA-256。服务器主机名和游戏数据文件名仅在界面显示，不写入报告。Steam 模式下 Doctor 不发送探测请求。Session 仅验证现有令牌，不能据此判断是否有上传成绩的权限。
+
+Audio setting 显示当前选择的音频后端，Reaver Engine 检查已加载的引擎能否响应音频 VFS 查询。即使后者通过，选择 GameMaker 音频仍会阻止 Download Play。Download Play 一项显示本地音频和图片解码检查发现的首个阻碍。更换 DLL 后请重启游戏，再检查已加载的组件。
+
+Replay writer 显示后台保存接口是否已初始化，Replay VFS 使用已知输入测试 SHA-256。Mod conflicts 复用启动时对独立版 ReplayMod、betterWP 和 Custom Songs 的冲突检查。启动时已拦截的冲突需要先解决才能进入 Doctor。
+
+Replay capture 和 Playback 分别保留本次启动中最近一次游玩和回放的观测数据。手动完成一首有判定的谱面，再打开 Doctor。Replay capture 会比较游戏判定数、回放判定数和帧数。独立计数只统计歌曲开始后未暂停且时间推进的步骤，回放还包含前奏和暂停帧。自动播放、编辑器预览或禁止录制的对局显示 N/A，中途退出或没有判定时显示 UNTESTED。
+
+Playback 显示回放调度次数、播放进度、血条判定和结算界面活动。正常游玩有判定但没有录制帧或判定记录时，请检查加载器是否支持 `codepatches.final.json`，以及其他模组是否覆盖了相关事件。Doctor 只能指出实际运行中出现的异常，无法确认补丁缺失的原因。F5 不会重新游玩或重放。
+
+选中 Game client 后，先核对文件名。通过启动器选取文件时，推断出的文件可能与实际加载的文件不同。使用 v11 或更高版本的原生组件时，按确认键计算该文件的 SHA-256（游戏可能暂停数秒），再次确认复制摘要。摘要只用于标识文件。
 
 - 登录后 access token（24h）+ refresh token（30 天）持久化；**每次启动游戏，custom server 模式下先自动刷新身份（refresh token 旋转）**，无需重新登录；失效才需要重新走设备流。
 - **游客 / 未登录封锁**：自动铸造的游客身份（只有 playerId + token，无账号）**不能使用任何在线功能**——
@@ -134,7 +146,13 @@ VSOL 保留的差异都是刻意的：双根扫描（存档区 + `program_direct
 - **下载/更新**：`Enter` 下载/更新（只拉改动文件）；`G` = 整页批量更新所有「可更新」的谱（只动有记录的下载）。
 - **重载**：`R` 重新拉目录并刷新本地状态。
 
-### Download Play
+### 独立剧情
+
+安装 Custom Episodes VFS 后，从主菜单打开 **Chart Downloader**，按 **5** 切换到 **STORY**。按 Tab 搜索标题、作者、标签或剧情 ID，按回车查找，再按回车阅读。在网站工作室的“我的剧情”上传 ZIP 后，作者可直接用 `id:example_station` 这样的搜索词测试未发布的剧集。剧集只在内存中挂载。阅读结束或从暂停菜单退出后回到原列表。脚本调用方法见 [Standalone story episodes](tools/live_audio/scripted-play.md#standalone-story-episodes)。
+
+剧情无需切换音频引擎。含图片的剧集需要 `csm_vfs_image.dll`，加密播放需要 `vsol_archive.dll`。
+
+### 谱面 Download Play
 
 在首页 Chart Downloader 的线上谱面详情选择 **DLPlay**。开打前的面板会淡入，并显示歌曲、曲师、谱师及可选难度。每个难度旁会显示账号在该谱面版本的最佳成绩。你可以在此调整游戏选项，包括 Autoplay。选 **BEGIN SONG** 后，游戏把整个歌曲目录载入内存，保留原有相对路径。开场和结算沿用普通选曲流程。普通谱面可在结算后选择安装。受保护谱面只能在线加载，需要将随包提供的 vsol_archive.dll 放在游戏程序旁。
 

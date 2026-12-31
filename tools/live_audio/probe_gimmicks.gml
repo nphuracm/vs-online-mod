@@ -34,7 +34,11 @@ ctrl.tweens = [];
 // Download Play calls the same parser on lines from its verified RAM buffer.
 var lines = ["!proxies:1", "0,1,linear,0,1,uialpha,-1", "1,1,linear,0,1,prx,0"];
 if (!vs_gimmick_probe_assert(vs_csm_mods_valid(lines), "valid RAM modifiers")) exit;
-if (!vs_gimmick_probe_assert(!vs_csm_mods_valid(["1,1,linear,0,1,prx,0"]), "proxy out of range")) exit;
+var unusual = vs_csm_parse_mod_lines(["-99999999,4.999,linear,0,0,notealp,-1",
+    "30000,-1,linear,0,1,uialpha,-1", "1,1,linear,0,1,prx,0", "mpf", "10,1,probe"]);
+if (!vs_gimmick_probe_assert(is_struct(unusual) && unusual.mods[0].b == -99999999
+    && unusual.mods[1].b == 30000 && unusual.mods[1].d == -1 && unusual.perFrame[0].e == 1
+    && array_length(vs_csm_bind_text_mods([unusual.mods[2]], 0, {})) == 0, "defer proxy lookup and preserve authored timing")) exit;
 var unknown = ["1,1,linear,0,1,unknown_probe_mod,-1"];
 if (!vs_gimmick_probe_assert(vs_csm_mods_valid(unknown), "defer name lookup until bind")) exit;
 if (!vs_gimmick_probe_assert(array_length(vs_csm_bind_text_mods(vs_csm_parse_mod_lines(unknown).mods, 0, {})) == 0, "ignore unresolved modifier")) exit;
@@ -81,11 +85,9 @@ if (!vs_gimmick_probe_assert(is_struct(legacyDisk) && is_struct(legacyRam)
 var dense = vs_csm_parse_mod_lines(["!proxies:257", "0:13041,1,linear,0,1,prx,256"]);
 if (!vs_gimmick_probe_assert(is_struct(dense) && array_length(dense.mods) == 13042
     && dense.mods[13041].p == 256, "dense chart with high proxy index")) exit;
-if (!vs_gimmick_probe_assert(!vs_csm_mods_valid(["!proxies:257", "0,1,linear,0,1,prx,257"])
-    && !vs_csm_mods_valid(["!proxies:100001"]), "bound proxy references and allocation")) exit;
-if (!vs_gimmick_probe_assert(!vs_csm_mods_valid(["10(:12:0),1,linear,0,1,uialpha,-1"])
-    && vs_csm_mods_valid(["0:24999.75:0.25,1,linear,0,1,uialpha,-1"])
-    && !vs_csm_mods_valid(["0:25000:0.25,1,linear,0,1,uialpha,-1"]), "bound legacy and plain ranges")) exit;
+if (!vs_gimmick_probe_assert(!vs_csm_mods_valid(["!proxies:100001"])
+    && !vs_csm_mods_valid(["10(:12:0),1,linear,0,1,uialpha,-1"])
+    && !vs_csm_mods_valid(["0:100001,1,linear,0,1,uialpha,-1"]), "bound proxy allocation and range repeats")) exit;
 var read = vs_csm_read_text_mods(mount, "FINALE");
 if (!vs_gimmick_probe_assert(read.error == "" && read.mods == undefined, "missing modifiers are allowed")) exit;
 
@@ -93,6 +95,9 @@ if (!vs_gimmick_probe_assert(read.error == "" && read.mods == undefined, "missin
 var limits = new CsmMemoryChartSource();
 var good = buffer_load(legacyDir + "GLOBAL.vsm");
 var oversized = buffer_create(2097153, buffer_fixed, 1);
+buffer_fill(oversized, 0, buffer_u8, 32, buffer_get_size(oversized));
+buffer_seek(oversized, buffer_seek_start, 0);
+buffer_write(oversized, buffer_text, "-99999999,4.999,linear,0,0,notealp,-1\n");
 var invalid = buffer_create(3, buffer_fixed, 1);
 buffer_write(invalid, buffer_text, "bad");
 if (!vs_gimmick_probe_assert(limits.add("GLOBAL.vsm", good, buffer_get_size(good), "")
@@ -101,7 +106,7 @@ if (!vs_gimmick_probe_assert(limits.add("GLOBAL.vsm", good, buffer_get_size(good
 var largeRead = vs_csm_read_text_mods(limits, "ENCORE");
 var invalidRead = vs_csm_read_text_mods(limits, "MIDDLE");
 var globalRead = vs_csm_read_text_mods(limits, "FINALE");
-if (!vs_gimmick_probe_assert(largeRead.mods == undefined && string_pos("2 MiB", largeRead.error) > 0
+if (!vs_gimmick_probe_assert(largeRead.error == "" && largeRead.mods.mods[0].b == -99999999
     && invalidRead.mods == undefined && invalidRead.error != "" && globalRead.error == "" && is_struct(globalRead.mods),
     "surface rejected sidecars and keep the fallback for an absent sidecar")) exit;
 limits.close();
